@@ -20,6 +20,10 @@ public sealed class ModerationServiceTests
 
     private const int OneRowUpdated = 1;
 
+    private const int NoMatches = 0;
+
+    private const int OneMatch = 1;
+
     [Fact]
     public async Task ReviewCorrectionAsync_ReturnsFalse_WhenNoRowsUpdated()
     {
@@ -304,7 +308,7 @@ public sealed class ModerationServiceTests
         var requestedPage = Generated.NewPage();
         var requestedPageSize = Generated.NewPageSize();
         var conn = new FakeDbConnection();
-        var cmd = FakeDbCommand.WithReaders(CountRows.Table(0), BuildCorrectionTable());
+        var cmd = FakeDbCommand.WithReaders(CountRows.Table(NoMatches), BuildCorrectionTable());
         conn.Enqueue(cmd);
         var service = Create(conn);
 
@@ -315,7 +319,7 @@ public sealed class ModerationServiceTests
         // Assert
         Assert.Equal(DBNull.Value, cmd.Parameters[SqlParameters.Status].Value);
         Assert.Empty(items);
-        Assert.Equal(0, totalCount);
+        Assert.Equal(NoMatches, totalCount);
     }
 
     [Fact]
@@ -398,7 +402,7 @@ public sealed class ModerationServiceTests
         var pageSizeAboveAnyPage = Generated.NewCountCeiling();
         var expectedOffset = (pageAfterTheFirst - 1) * pageSizeAboveAnyPage;
         var conn = new FakeDbConnection();
-        var cmd = FakeDbCommand.WithReaders(CountRows.Table(0), BuildCorrectionTable());
+        var cmd = FakeDbCommand.WithReaders(CountRows.Table(NoMatches), BuildCorrectionTable());
         conn.Enqueue(cmd);
         var service = Create(conn);
 
@@ -806,11 +810,11 @@ public sealed class ModerationServiceTests
         NewValue = newValue,
     };
 
-    private static FakeDbCommand SurvivingChurchExists() => FakeDbCommand.WithScalarResult(1);
+    private static FakeDbCommand SurvivingChurchExists() => FakeDbCommand.WithScalarResult(OneMatch);
 
-    private static FakeDbCommand AbsorbedChurchExists() => FakeDbCommand.WithScalarResult(1);
+    private static FakeDbCommand AbsorbedChurchExists() => FakeDbCommand.WithScalarResult(OneMatch);
 
-    private static FakeDbCommand ChurchDoesNotExist() => FakeDbCommand.WithScalarResult(0);
+    private static FakeDbCommand ChurchDoesNotExist() => FakeDbCommand.WithScalarResult(NoMatches);
 
     private static void EnqueueSuccessfulMergeWrites(FakeDbConnection conn)
     {

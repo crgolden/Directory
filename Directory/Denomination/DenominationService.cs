@@ -5,6 +5,12 @@ using System.Data.Common;
 
 public sealed class DenominationService
 {
+    private const string SelectAllSql = """
+        SELECT [Id], [Name], [CreatedAt], [UpdatedAt]
+        FROM [dbo].[Denominations]
+        ORDER BY [Name] ASC
+        """;
+
     private readonly DbConnection _dbConnection;
 
     public DenominationService(DbConnection dbConnection)
@@ -20,21 +26,17 @@ public sealed class DenominationService
         }
 
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            SELECT [Id], [Name], [CreatedAt], [UpdatedAt]
-            FROM [dbo].[Denominations]
-            ORDER BY [Name] ASC
-            """;
+        cmd.CommandText = SelectAllSql;
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var results = new List<Entities.Denomination>();
         while (await reader.ReadAsync(ct))
         {
             results.Add(new Entities.Denomination
             {
-                Id = reader.GetGuid(0),
-                Name = reader.GetString(1),
-                CreatedAt = reader.GetFieldValue<DateTimeOffset>(2),
-                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(3),
+                Id = (Guid)reader[nameof(Entities.Denomination.Id)],
+                Name = (string)reader[nameof(Entities.Denomination.Name)],
+                CreatedAt = (DateTimeOffset)reader[nameof(Entities.Denomination.CreatedAt)],
+                UpdatedAt = (DateTimeOffset)reader[nameof(Entities.Denomination.UpdatedAt)],
             });
         }
 

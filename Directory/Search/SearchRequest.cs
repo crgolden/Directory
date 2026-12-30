@@ -1,5 +1,6 @@
 namespace Directory.Search;
 
+using Directory.Church;
 using Directory.Enums;
 
 public readonly record struct SearchRequest(
@@ -16,4 +17,4 @@ public readonly record struct SearchRequest(
     TimeOnly? StartTimeAfter,
     string? Sort,
     int Page = 1,
-    int PageSize = 20);
+    int PageSize = PageSizeBounds.Usual);

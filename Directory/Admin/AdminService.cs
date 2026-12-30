@@ -25,6 +25,16 @@ public sealed class AdminService
 
     private const int ExportColumnCount = 19;
 
+    private const string ExportSql = """
+        SELECT [Id], [CanonicalName], [Slug], [Street], [City], [State], [Zip],
+               [PhoneNumber], [Website], [EmailAddress], [WorshipStyle], [PrimaryLanguage],
+               [AcceptsLGBTQ], [WheelchairAccessible], [HasNursery], [HasYouthProgram],
+               [ConfidenceScore], [CreatedAt], [UpdatedAt]
+        FROM [dbo].[Churches]
+        WHERE [IsActive] = 1
+        ORDER BY [State] ASC, [CanonicalName] ASC
+        """;
+
     private readonly DbConnection _dbConnection;
     private readonly ServiceBusClient _serviceBusClient;
 
@@ -57,15 +67,7 @@ public sealed class AdminService
         }
 
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            SELECT [Id], [CanonicalName], [Slug], [Street], [City], [State], [Zip],
-                   [PhoneNumber], [Website], [EmailAddress], [WorshipStyle], [PrimaryLanguage],
-                   [AcceptsLGBTQ], [WheelchairAccessible], [HasNursery], [HasYouthProgram],
-                   [ConfidenceScore], [CreatedAt], [UpdatedAt]
-            FROM [dbo].[Churches]
-            WHERE [IsActive] = 1
-            ORDER BY [State] ASC, [CanonicalName] ASC
-            """;
+        cmd.CommandText = ExportSql;
 
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var sb = new StringBuilder();

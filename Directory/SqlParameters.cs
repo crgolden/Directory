@@ -92,6 +92,8 @@ internal static class SqlParameters
 
     internal const string Surviving = "@Surviving";
 
+    internal const string TermPrefix = "@Q";
+
     internal const string UpdatedAt = "@UpdatedAt";
 
     internal const string Url = "@Url";

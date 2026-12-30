@@ -1,20 +1,12 @@
 namespace Directory.Tests.Unit.Api;
 
 using System.Security.Claims;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 [Trait("Category", "Unit")]
 public sealed class AuthorizationPoliciesTests
 {
-    [Fact]
-    public void ScopeClaimType_MatchesTheClaimIdentityIssues()
-    {
-        // Act
-        var claimType = AuthorizationPolicies.ScopeClaimType;
-
-        // Assert
-        Assert.Equal("scope", claimType);
-    }
-
     [Fact]
     public void DirectoryScope_MatchesTheScopeIdentityIssues()
     {
@@ -40,6 +32,8 @@ public sealed class AuthorizationPoliciesTests
     {
         // Arrange
         var user = PrincipalWith(
+            new Claim(JwtRegisteredClaimNames.Sub, Generated.NewUserId().ToString()),
+            new Claim(OpenIdConnectParameterNames.Scope, AuthorizationPolicies.DirectoryScope),
             new Claim(AuthorizationPolicies.ChurchesModClaimType, AuthorizationPolicies.ChurchesModClaimValue));
 
         // Act
@@ -67,6 +61,8 @@ public sealed class AuthorizationPoliciesTests
     {
         // Arrange
         var user = PrincipalWith(
+            new Claim(JwtRegisteredClaimNames.Sub, Generated.NewUserId().ToString()),
+            new Claim(OpenIdConnectParameterNames.Scope, AuthorizationPolicies.DirectoryScope),
             new Claim(AuthorizationPolicies.ChurchesModClaimType, Generated.NewTokenOtherThan(AuthorizationPolicies.ChurchesModClaimValue)));
 
         // Act
@@ -81,7 +77,40 @@ public sealed class AuthorizationPoliciesTests
     {
         // Arrange
         var user = PrincipalWith(
+            new Claim(JwtRegisteredClaimNames.Sub, Generated.NewUserId().ToString()),
+            new Claim(OpenIdConnectParameterNames.Scope, AuthorizationPolicies.DirectoryScope),
             new Claim(Generated.NewTokenOtherThan(AuthorizationPolicies.ChurchesModClaimType), AuthorizationPolicies.ChurchesModClaimValue));
+
+        // Act
+        var granted = AuthorizationPolicies.GrantsChurchesMod(user);
+
+        // Assert
+        Assert.False(granted);
+    }
+
+    [Fact]
+    public void GrantsChurchesMod_RefusesAMachineTokenThatNamesNoUser()
+    {
+        // Arrange
+        var user = PrincipalWith(
+            new Claim(OpenIdConnectParameterNames.Scope, AuthorizationPolicies.DirectoryScope),
+            new Claim(AuthorizationPolicies.ChurchesModClaimType, AuthorizationPolicies.ChurchesModClaimValue));
+
+        // Act
+        var granted = AuthorizationPolicies.GrantsChurchesMod(user);
+
+        // Assert
+        Assert.False(granted);
+    }
+
+    [Fact]
+    public void GrantsChurchesMod_RefusesATokenIssuedForAnotherApi()
+    {
+        // Arrange
+        var user = PrincipalWith(
+            new Claim(JwtRegisteredClaimNames.Sub, Generated.NewUserId().ToString()),
+            new Claim(OpenIdConnectParameterNames.Scope, Generated.NewTokenOtherThan(AuthorizationPolicies.DirectoryScope)),
+            new Claim(AuthorizationPolicies.ChurchesModClaimType, AuthorizationPolicies.ChurchesModClaimValue));
 
         // Act
         var granted = AuthorizationPolicies.GrantsChurchesMod(user);
@@ -95,23 +124,13 @@ public sealed class AuthorizationPoliciesTests
     {
         // Arrange
         var user = PrincipalWith(
-            new Claim(AuthorizationPolicies.ScopeClaimType, AuthorizationPolicies.ChurchesModClaimType));
+            new Claim(OpenIdConnectParameterNames.Scope, AuthorizationPolicies.ChurchesModClaimType));
 
         // Act
         var granted = AuthorizationPolicies.GrantsChurchesMod(user);
 
         // Assert
         Assert.False(granted);
-    }
-
-    [Fact]
-    public void SubjectClaimType_MatchesTheOidcSubjectClaim()
-    {
-        // Act
-        var claimType = AuthorizationPolicies.SubjectClaimType;
-
-        // Assert
-        Assert.Equal("sub", claimType);
     }
 
     private static ClaimsPrincipal PrincipalWith(params Claim[] claims) =>

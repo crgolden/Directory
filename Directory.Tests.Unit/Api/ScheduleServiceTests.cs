@@ -8,8 +8,6 @@ public sealed class ScheduleServiceTests
 {
     private const byte DayOfWeekOutOfRangeOffset = 1;
 
-    private const byte FirstDayOfWeekAboveRange = ScheduleService.MaxDayOfWeek + DayOfWeekOutOfRangeOffset;
-
     private const int OneRowAffected = 1;
 
     [Fact]
@@ -59,14 +57,13 @@ public sealed class ScheduleServiceTests
     {
         // Arrange
         var scheduleId = Guid.NewGuid();
-        const byte dayOfWeek = ScheduleService.MaxDayOfWeek;
         var scheduledStartTime = Generated.NewTimeOfDay();
         var conn = new FakeDbConnection();
         conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = new ScheduleService(conn);
 
         // Act
-        var updated = await service.UpdateAsync(scheduleId, dayOfWeek, scheduledStartTime, null, TestContext.Current.CancellationToken);
+        var updated = await service.UpdateAsync(scheduleId, ScheduleService.MaxDayOfWeek, scheduledStartTime, null, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.True(updated);
@@ -130,7 +127,7 @@ public sealed class ScheduleServiceTests
     {
         // Arrange
         var churchId = Guid.NewGuid();
-        const byte dayOfWeek = FirstDayOfWeekAboveRange;
+        const byte dayOfWeek = ScheduleService.MaxDayOfWeek + DayOfWeekOutOfRangeOffset;
         var scheduledStartTime = Generated.NewTimeOfDay();
         var scheduleDescription = Generated.NewName();
         var conn = new FakeDbConnection();
@@ -176,7 +173,7 @@ public sealed class ScheduleServiceTests
     {
         // Arrange
         var scheduleId = Guid.NewGuid();
-        const byte dayOfWeek = FirstDayOfWeekAboveRange;
+        const byte dayOfWeek = ScheduleService.MaxDayOfWeek + DayOfWeekOutOfRangeOffset;
         var scheduledStartTime = Generated.NewTimeOfDay();
         var conn = new FakeDbConnection();
         var service = new ScheduleService(conn);

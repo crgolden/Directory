@@ -9,10 +9,16 @@ public static class CrawlingEndpoints
 
     internal const string TriggerSegment = "/trigger";
 
+    private const string Tag = "Crawling";
+
+    private const string ByIdSegment = "/{id:guid}";
+
+    private const string UrlNotAbsolute = "Url must be an absolute URL.";
+
     public static IEndpointRouteBuilder MapCrawlingEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(Route)
-            .WithTags("Crawling")
+            .WithTags(Tag)
             .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
 
         group.MapGet("/", async (CrawlingService service, CancellationToken ct) =>
@@ -25,14 +31,14 @@ public static class CrawlingEndpoints
         {
             if (!req.Url.IsAbsoluteUri)
             {
-                return Results.BadRequest("Url must be an absolute URL.");
+                return Results.BadRequest(UrlNotAbsolute);
             }
 
             var source = await service.CreateAsync(req.Url, req.ChurchId, ct);
             return Results.Created($"{Route}/{source.Id}", source);
         });
 
-        group.MapDelete("/{id:guid}", async (
+        group.MapDelete(ByIdSegment, async (
             Guid id,
             CrawlingService service,
             CancellationToken ct) =>

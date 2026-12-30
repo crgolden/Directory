@@ -20,7 +20,7 @@ Service Bus queue, and a separate processing pipeline consumes it.
 | `Directory.Data` | the schema: tables, indexes, `fn_HaversineDistance`, the full-text catalog, pre- and post-deployment scripts (the post-deployment script seeds `Denominations`) |
 | `Directory.Tests.Unit`, `Directory.Tests.Integration`, `Directory.Tests.FullText` | the unit tier, the integration tier, and the full-text tier kept apart for mutation testing ([TESTING.md](TESTING.md)) |
 | `.github/workflows/main_crgolden-directory.yml` | build, inspect, test, mutation-test, analyze, then deploy the schema and the app |
-| `stryker-config.json`, `stryker-sql-config.json`, `stryker-relevance-config.json`, `coverage.settings.xml`, `dotnet-tools.json`, `NuGet.Config`, `global.json` | mutation settings, integration coverage settings, pinned tools, package sources (the `Shared` package from GitHub Packages), the SDK |
+| `stryker-config.json`, `stryker-sql-config.json`, `stryker-relevance-config.json`, `coverage.settings.xml`, `.config/dotnet-tools.json`, `NuGet.Config`, `global.json` | mutation settings, integration coverage settings, pinned tools, package sources (the `Shared` package from GitHub Packages), the SDK |
 | `gate.ps1` | the maintainers' local gate (README.md, "Gate") |
 
 Each feature folder holds an `*Endpoints.cs` (route wiring, excluded from coverage) and, except `User`, a scoped
@@ -38,6 +38,9 @@ Each feature folder holds an `*Endpoints.cs` (route wiring, excluded from covera
   list and search omit it, a single lookup is 404. Export keeps the stored value so an admin can find bad rows. A
   caller supplying a bad code gets 400. On the wire `State` is the two-letter code and `WorshipStyle` a number, so the
   string converter is per property, never global.
+- **Rows are read by column name, never by position**: each column name is the entity's property name through `nameof`,
+  so a joined or computed column carries an alias (`[ChurchName]`, `[DistanceMiles]`), and `ChurchRow` maps a church
+  for both the church and search services.
 - **Every temporal column is `DATETIMEOFFSET (7)`**: the code writes `DateTimeOffset.UtcNow` and reads
   `DateTimeOffset`.
 - **Every stored OIDC subject is a `UNIQUEIDENTIFIER`**; a machine-made merge suggestion records `NULL`. A missing or
@@ -100,12 +103,17 @@ writes a `MergeAuditLog` row. Everything else is sent to the processing pipeline
 - SQL Server is the store; the schema project is its definition. Other writers (the processing pipeline) write the same
   catalog, including `ConfidenceScore`.
 - The API only sends to Service Bus (`geocoding-requests`, `scrape-requests`, `contributions`); it consumes nothing.
-- It trusts any token from `OidcAuthority`: `scope=directory` for corrections, the `churches.mod` claim for moderation.
+- It trusts any token from `OidcAuthority`: `scope=directory` for corrections; `scope=directory`, a
+  `sub` and the `churches.mod` claim for moderation, so a token that names no user or was issued for another API is refused.
 
 ## Cross-cutting concerns
 
 - **Mutation score is 100**: Stryker.NET runs in three passes at thresholds of 100 in CI and the gate: the unit tier over the code, the integration tier over the statement builders in the `*Sql.cs` files, and the full-text tier over the relevance ordering ([TESTING.md](TESTING.md)).
-- **Telemetry** is production-only: OpenTelemetry over OTLP and Serilog to an Elasticsearch data stream.
+- **Telemetry** is production-only: OpenTelemetry over OTLP and Serilog to an Elasticsearch data stream. A request's span
+  names its caller (`enduser.id`, `oauth.client.id`, `oauth.token.id`), set before authorization so a refused request
+  names its caller too. `AccessDecisionTrace` adds the access decision for a protected endpoint: `authorization.outcome`
+  (`allowed`, `sign_in_needed` or `forbidden`), `authorization.policy` and `authorization.failed_requirements`, the rule
+  that refused the caller.
 - **Warnings are errors**, and CI also fails on any `jb inspectcode` result and any open SonarCloud issue.
 - **Index builds block writes** on a SQL Server edition without online index operations, so a new index is published
   knowing the table is locked for the build.

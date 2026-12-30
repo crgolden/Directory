@@ -15,6 +15,8 @@ using static Directory.Tests.Unit.Api.AdminCsvFixtureConstants;
 [Trait("Category", "Unit")]
 public sealed class AdminServiceTests
 {
+    private const int NothingPublished = 0;
+
     [Fact]
     public async Task ParseCsv_SingleRow_MapsAllFields()
     {
@@ -185,7 +187,7 @@ public sealed class AdminServiceTests
         var published = await service.ImportCsvAsync(TextReader.Null, TestContext.Current.CancellationToken);
 
         // Assert
-        Assert.Equal(0, published);
+        Assert.Equal(NothingPublished, published);
         sender.Verify(s => s.SendMessageAsync(It.IsAny<ServiceBusMessage>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

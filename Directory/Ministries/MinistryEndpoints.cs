@@ -1,12 +1,14 @@
 namespace Directory.Ministries;
 
-using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
 using Directory.Church;
 
 [ExcludeFromCodeCoverage]
 public static class MinistryEndpoints
 {
     internal const string Route = "/ministries";
+
+    private const string Tag = "Ministries";
 
     public static IEndpointRouteBuilder MapMinistryEndpoints(this IEndpointRouteBuilder app)
     {
@@ -18,12 +20,12 @@ public static class MinistryEndpoints
         {
             if (string.IsNullOrWhiteSpace(req.Name))
             {
-                return Results.BadRequest("Name is required.");
+                return Results.BadRequest(MinistryService.NameRequired);
             }
 
             var created = await service.CreateAsync(churchId, req.Name, req.Description, ct);
             return Results.Created($"{Route}/{created.Id}", created);
-        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags("Ministries");
+        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags(Tag);
 
         app.MapPut($"{Route}/{{id:guid}}", async (
             Guid id,
@@ -33,20 +35,20 @@ public static class MinistryEndpoints
         {
             if (string.IsNullOrWhiteSpace(req.Name))
             {
-                return Results.BadRequest("Name is required.");
+                return Results.BadRequest(MinistryService.NameRequired);
             }
 
             return await service.UpdateAsync(id, req.Name, req.Description, ct)
                 ? Results.NoContent()
                 : Results.NotFound();
-        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags("Ministries");
+        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags(Tag);
 
         app.MapDelete($"{Route}/{{id:guid}}", async (
             Guid id,
             MinistryService service,
             CancellationToken ct) =>
             await service.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound())
-            .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags("Ministries");
+            .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags(Tag);
 
         return app;
     }

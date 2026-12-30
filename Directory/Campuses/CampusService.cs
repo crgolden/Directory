@@ -10,6 +10,26 @@ public sealed class CampusService
 
     internal const string StateUndefined = "State must be a defined StateCode.";
 
+    private const string DeleteById = "DELETE FROM [dbo].[Campuses] WHERE [Id] = @Id";
+
+    private const string InsertSql = """
+        INSERT INTO [dbo].[Campuses] ([Id], [ChurchId], [Name], [Street], [City], [State], [Zip], [Latitude], [Longitude], [CreatedAt], [UpdatedAt])
+        VALUES (@Id, @ChurchId, @Name, @Street, @City, @State, @Zip, @Lat, @Lng, @Now, @Now)
+        """;
+
+    private const string UpdateSql = """
+        UPDATE [dbo].[Campuses]
+        SET [Name] = @Name, [Street] = @Street, [City] = @City, [State] = @State, [Zip] = @Zip,
+            [Latitude] = @Lat, [Longitude] = @Lng, [UpdatedAt] = @Now
+        WHERE [Id] = @Id
+        """;
+
+    private static readonly string LatitudeOutOfRange =
+        $"{nameof(Campus.Latitude)} must be between {Shared.Domain.CampusBuilder.MinLatitude} and {Shared.Domain.CampusBuilder.MaxLatitude}.";
+
+    private static readonly string LongitudeOutOfRange =
+        $"{nameof(Campus.Longitude)} must be between {Shared.Domain.CampusBuilder.MinLongitude} and {Shared.Domain.CampusBuilder.MaxLongitude}.";
+
     private readonly DbConnection _dbConnection;
 
     public CampusService(DbConnection dbConnection) => _dbConnection = dbConnection;
@@ -20,10 +40,7 @@ public sealed class CampusService
         EnsureValid(campus.Id, churchId, campus, now, now);
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO [dbo].[Campuses] ([Id], [ChurchId], [Name], [Street], [City], [State], [Zip], [Latitude], [Longitude], [CreatedAt], [UpdatedAt])
-            VALUES (@Id, @ChurchId, @Name, @Street, @City, @State, @Zip, @Lat, @Lng, @Now, @Now)
-            """;
+        cmd.CommandText = InsertSql;
         AddParam(cmd, SqlParameters.Id, campus.Id);
         AddParam(cmd, SqlParameters.ChurchId, churchId);
         AddParam(cmd, SqlParameters.Name, campus.Name);
@@ -43,12 +60,7 @@ public sealed class CampusService
         EnsureTheUpdatedColumnsAreValid(campus);
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[Campuses]
-            SET [Name] = @Name, [Street] = @Street, [City] = @City, [State] = @State, [Zip] = @Zip,
-                [Latitude] = @Lat, [Longitude] = @Lng, [UpdatedAt] = @Now
-            WHERE [Id] = @Id
-            """;
+        cmd.CommandText = UpdateSql;
         AddParam(cmd, SqlParameters.Id, id);
         AddParam(cmd, SqlParameters.Name, campus.Name);
         AddParam(cmd, SqlParameters.Street, (object?)campus.Street ?? DBNull.Value);
@@ -65,7 +77,7 @@ public sealed class CampusService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "DELETE FROM [dbo].[Campuses] WHERE [Id] = @Id";
+        cmd.CommandText = DeleteById;
         AddParam(cmd, SqlParameters.Id, id);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
@@ -89,7 +101,7 @@ public sealed class CampusService
             throw new ArgumentOutOfRangeException(
                 nameof(campus),
                 campus.Latitude,
-                $"{nameof(campus.Latitude)} must be between {Shared.Domain.CampusBuilder.MinLatitude} and {Shared.Domain.CampusBuilder.MaxLatitude}.");
+                LatitudeOutOfRange);
         }
 
         if (campus.Longitude is < Shared.Domain.CampusBuilder.MinLongitude
@@ -98,7 +110,7 @@ public sealed class CampusService
             throw new ArgumentOutOfRangeException(
                 nameof(campus),
                 campus.Longitude,
-                $"{nameof(campus.Longitude)} must be between {Shared.Domain.CampusBuilder.MinLongitude} and {Shared.Domain.CampusBuilder.MaxLongitude}.");
+                LongitudeOutOfRange);
         }
     }
 

@@ -6,7 +6,7 @@
 
 An ASP.NET Core 10 Minimal API serving a U.S. church directory from SQL Server through plain ADO.NET (no EF Core, no
 Dapper). Search and church lookup are anonymous; submitting a correction needs a JWT whose `scope` includes
-`directory`, and moderation, curation and crawl operations need the `churches.mod` claim. Imports, crawl triggers and
+`directory`, and moderation, curation and crawl operations also need a user's `churches.mod` claim. Imports, crawl triggers and
 corrections are handed to a processing pipeline through Azure Service Bus queues.
 
 How the parts fit together and the rules each keeps: [ARCHITECTURE.md](ARCHITECTURE.md). How to run every test tier:

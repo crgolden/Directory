@@ -271,7 +271,7 @@ public sealed class CampusServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = new CampusService(conn);
         var campus = BuildCampus(Generated.NewName());
         var campusId = Guid.NewGuid();
@@ -289,7 +289,7 @@ public sealed class CampusServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = new CampusService(conn);
         var campus = BuildCampusTheRouteWouldSend(Generated.NewName());
         var campusId = Guid.NewGuid();

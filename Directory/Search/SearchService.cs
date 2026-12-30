@@ -3,8 +3,8 @@ namespace Directory.Search;
 using System.Data;
 using System.Data.Common;
 using System.Text;
-using Directory.Entities;
-using Directory.Enums;
+using Directory.Church;
+using Directory.Schedules;
 
 public sealed class SearchService
 {
@@ -77,12 +77,12 @@ public sealed class SearchService
         var items = new List<SearchResult>();
         while (await reader.ReadAsync(ct))
         {
-            if (Map(reader) is not { } church)
+            if (ChurchRow.Map(reader) is not { } church)
             {
                 continue;
             }
 
-            double? distance = hasDistance && reader[24] is not DBNull ? (double)reader[24] : null;
+            double? distance = hasDistance ? reader[nameof(SearchResult.DistanceMiles)] as double? : null;
             items.Add(new SearchResult(church, distance));
         }
 
@@ -122,7 +122,7 @@ public sealed class SearchService
         var hasFullText = termConditions.Count > 0;
         for (var term = 0; term < termConditions.Count; term++)
         {
-            AddParam(cmd, $"@Q{term}", termConditions[term]);
+            AddParam(cmd, $"{SqlParameters.TermPrefix}{term}", termConditions[term]);
         }
 
         if (!string.IsNullOrWhiteSpace(q.State))
@@ -199,14 +199,14 @@ public sealed class SearchService
             return WorshipStyleUndefined;
         }
 
-        if (q.DayOfWeek is < 0 or > 6)
+        if (q.DayOfWeek is < 0 or > ScheduleService.MaxDayOfWeek)
         {
             return DayOfWeekOutOfRange;
         }
 
         if (!string.IsNullOrWhiteSpace(q.State) && !Shared.Domain.StateCodes.TryParse(q.State, out _))
         {
-            return $"Unknown state code '{q.State}'.";
+            return UnknownStateCode.Describe(q.State);
         }
 
         return null;
@@ -219,7 +219,8 @@ public sealed class SearchService
             return CoordinatesUnpaired;
         }
 
-        if (q.Lat is < -90 or > 90 || q.Lng is < -180 or > 180)
+        if (q.Lat is < Shared.Domain.ChurchBuilder.MinLatitude or > Shared.Domain.ChurchBuilder.MaxLatitude
+            || q.Lng is < Shared.Domain.ChurchBuilder.MinLongitude or > Shared.Domain.ChurchBuilder.MaxLongitude)
         {
             return CoordinatesOutOfRange;
         }
@@ -283,41 +284,5 @@ public sealed class SearchService
         p.ParameterName = name;
         p.Value = value;
         cmd.Parameters.Add(p);
-    }
-
-    private static Church? Map(DbDataReader r)
-    {
-        if (!Shared.Domain.StateCodes.TryParse((string)r[7], out var state))
-        {
-            return null;
-        }
-
-        return new Church
-        {
-            Id = (Guid)r[0],
-            CanonicalName = (string)r[1],
-            Slug = (string)r[2],
-            Latitude = (double)r[3],
-            Longitude = (double)r[4],
-            Street = r[5] is DBNull ? null : (string)r[5],
-            City = (string)r[6],
-            State = state,
-            Zip = (string)r[8],
-            PhoneNumber = r[9] is DBNull ? null : (string)r[9],
-            Website = r[10] is DBNull ? null : (string)r[10],
-            EmailAddress = r[11] is DBNull ? null : (string)r[11],
-            DenominationId = r[12] is DBNull ? null : (Guid)r[12],
-            WorshipStyle = (WorshipStyle)(int)r[13],
-            PrimaryLanguage = (string)r[14],
-            AcceptsLGBTQ = r[15] is DBNull ? null : (bool)r[15],
-            WheelchairAccessible = r[16] is DBNull ? null : (bool)r[16],
-            HasNursery = r[17] is DBNull ? null : (bool)r[17],
-            HasYouthProgram = r[18] is DBNull ? null : (bool)r[18],
-            ConfidenceScore = (decimal)r[19],
-            LastVerifiedAt = r.IsDBNull(20) ? null : r.GetFieldValue<DateTimeOffset>(20),
-            CreatedAt = r.GetFieldValue<DateTimeOffset>(21),
-            UpdatedAt = r.GetFieldValue<DateTimeOffset>(22),
-            IsActive = (bool)r[23],
-        };
     }
 }

@@ -14,6 +14,12 @@ using Moq;
 [Trait("Category", "Unit")]
 public sealed class ModerationApplyCorrectionTests
 {
+    private const int NoRowsAffected = 0;
+
+    private const int OneRowAffected = 1;
+
+    private const int OneMatch = 1;
+
     [Fact]
     public async Task ApplyCorrectionAsync_FieldCorrection_SavesTheChurchWithTheNewValue()
     {
@@ -22,7 +28,7 @@ public sealed class ModerationApplyCorrectionTests
         var correction = CorrectionFor(nameof(Church.PhoneNumber), newPhoneNumber);
         var conn = new FakeDbConnection();
         conn.Enqueue(FakeDbCommand.WithReader(ChurchRows.ActiveChurch(correction.ChurchId)));
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = NewService(conn);
 
         // Act
@@ -126,7 +132,7 @@ public sealed class ModerationApplyCorrectionTests
         var correction = CorrectionFor(nameof(Church.PhoneNumber), Generated.NewPhoneNumber());
         var conn = new FakeDbConnection();
         conn.Enqueue(FakeDbCommand.WithReader(ChurchRows.ActiveChurch(correction.ChurchId)));
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(0));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(NoRowsAffected));
         var service = NewService(conn);
 
         // Act
@@ -161,7 +167,7 @@ public sealed class ModerationApplyCorrectionTests
         var correction = CorrectionFor(nameof(Church.WorshipStyle), ((int)style).ToString(CultureInfo.InvariantCulture));
         var conn = new FakeDbConnection();
         conn.Enqueue(FakeDbCommand.WithReader(ChurchRows.ActiveChurch(correction.ChurchId)));
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = NewService(conn);
 
         // Act
@@ -200,7 +206,7 @@ public sealed class ModerationApplyCorrectionTests
         var correction = CorrectionFor(nameof(Church.WheelchairAccessible), accessible.ToString());
         var conn = new FakeDbConnection();
         conn.Enqueue(FakeDbCommand.WithReader(ChurchRows.ActiveChurch(correction.ChurchId)));
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = NewService(conn);
 
         // Act
@@ -268,8 +274,8 @@ public sealed class ModerationApplyCorrectionTests
         var suggestedId = Generated.NewChurchId();
         var correction = CorrectionFor(ModerationService.MergeField, suggestedId.ToString());
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithScalarResult(1));
-        conn.Enqueue(FakeDbCommand.WithScalarResult(1));
+        conn.Enqueue(FakeDbCommand.WithScalarResult(OneMatch));
+        conn.Enqueue(FakeDbCommand.WithScalarResult(OneMatch));
         var service = NewService(conn);
 
         // Act

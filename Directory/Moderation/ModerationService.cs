@@ -2,6 +2,8 @@ namespace Directory.Moderation;
 
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Azure.Messaging.ServiceBus;
 using Directory.Church;
@@ -24,8 +26,9 @@ public sealed class ModerationService
 
     internal const string SelectCorrection =
         "c.[Id], c.[ChurchId], c.[UserId], c.[Field], c.[OldValue], c.[NewValue], " +
-        "c.[Status], c.[ReviewedBy], c.[ReviewedAt], c.[CreatedAt], ch.[CanonicalName], target.[CanonicalName], " +
-        "ch.[Slug], target.[Slug]";
+        "c.[Status], c.[ReviewedBy], c.[ReviewedAt], c.[CreatedAt], " +
+        "ch.[CanonicalName] AS [ChurchName], target.[CanonicalName] AS [TargetChurchName], " +
+        "ch.[Slug] AS [ChurchSlug], target.[Slug] AS [TargetChurchSlug]";
 
     internal const string FromCorrection =
         " FROM [dbo].[UserCorrections] c" +
@@ -35,6 +38,50 @@ public sealed class ModerationService
     private const int SoftDeleteAndAuditWrites = 2;
 
     private const string ChurchNotActive = "That church is no longer active.";
+
+    private const string ReviewSql = """
+        UPDATE [dbo].[UserCorrections]
+        SET [Status] = @Status, [ReviewedBy] = @ReviewedBy, [ReviewedAt] = @ReviewedAt
+        WHERE [Id] = @Id AND [Status] = 0
+        """;
+
+    private const string DeactivateAbsorbedSql = """
+        UPDATE [dbo].[Churches]
+        SET [IsActive] = 0, [UpdatedAt] = @Now
+        WHERE [Id] = @Absorbed
+        """;
+
+    private const string InsertMergeAuditSql = """
+        INSERT INTO [dbo].[MergeAuditLog]
+            ([Id], [SurvivingId], [AbsorbedId], [MergedBy], [MergedAt])
+        VALUES (@Id, @Surviving, @Absorbed, @MergedBy, @MergedAt)
+        """;
+
+    private const string CloseSuggestionsSql = """
+        UPDATE [dbo].[UserCorrections]
+        SET [Status] = @Rejected, [ReviewedBy] = @ReviewedBy, [ReviewedAt] = @ReviewedAt
+        WHERE [Status] = 0 AND [Field] = 'merge'
+          AND ([ChurchId] = @Absorbed OR TRY_CONVERT(UNIQUEIDENTIFIER, [NewValue]) = @Absorbed)
+        """;
+
+    private static readonly CompositeFormat FieldNotApplicable =
+        CompositeFormat.Parse("'{0}' is not a field this app can apply.");
+
+    private static readonly CompositeFormat ChurchNotSavable =
+        CompositeFormat.Parse("The church cannot be saved with this correction: {0}");
+
+    private static readonly CompositeFormat ValueNotAccepted =
+        CompositeFormat.Parse("'{0}' is not a value {1} accepts.");
+
+    private static readonly IReadOnlyList<string> RepointStatements =
+    [
+        "UPDATE [dbo].[CrawlSources] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
+        "UPDATE [dbo].[ChurchAttributes] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
+        "UPDATE [dbo].[ServiceSchedules] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
+        "UPDATE [dbo].[Ministries] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
+        "UPDATE [dbo].[Campuses] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
+        "UPDATE [dbo].[UserCorrections] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
+    ];
 
     private readonly Dictionary<string, Func<Church, string, bool>> _correctionAppliers = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -106,7 +153,7 @@ public sealed class ModerationService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = ModerationSql.CorrectionsPage();
+        cmd.CommandText = ModerationSql.CorrectionsPage;
         AddParam(cmd, SqlParameters.Status, status.HasValue ? (int)status.Value : DBNull.Value);
         AddParam(cmd, SqlParameters.Offset, (page - 1) * pageSize);
         AddParam(cmd, SqlParameters.PageSize, pageSize);
@@ -131,7 +178,7 @@ public sealed class ModerationService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = $"SELECT {SelectCorrection}{FromCorrection} WHERE c.[Id] = @Id";
+        cmd.CommandText = ModerationSql.CorrectionById;
         AddParam(cmd, SqlParameters.Id, id);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct))
@@ -165,11 +212,7 @@ public sealed class ModerationService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[UserCorrections]
-            SET [Status] = @Status, [ReviewedBy] = @ReviewedBy, [ReviewedAt] = @ReviewedAt
-            WHERE [Id] = @Id AND [Status] = 0
-            """;
+        cmd.CommandText = ReviewSql;
         AddParam(cmd, SqlParameters.Id, id);
         AddParam(cmd, SqlParameters.Status, (int)status);
         AddParam(cmd, SqlParameters.ReviewedBy, reviewedBy);
@@ -190,7 +233,7 @@ public sealed class ModerationService
 
         if (!_correctionAppliers.TryGetValue(correction.Field, out var apply))
         {
-            return $"'{correction.Field}' is not a field this app can apply.";
+            return string.Format(CultureInfo.InvariantCulture, FieldNotApplicable, correction.Field);
         }
 
         var church = await _churches.GetByIdAsync(correction.ChurchId, ct);
@@ -210,7 +253,7 @@ public sealed class ModerationService
         }
         catch (ArgumentException exception)
         {
-            return $"The church cannot be saved with this correction: {exception.Message}";
+            return string.Format(CultureInfo.InvariantCulture, ChurchNotSavable, exception.Message);
         }
     }
 
@@ -252,22 +295,14 @@ public sealed class ModerationService
 
             await using var softDelete = _dbConnection.CreateCommand();
             softDelete.Transaction = tx;
-            softDelete.CommandText = """
-                UPDATE [dbo].[Churches]
-                SET [IsActive] = 0, [UpdatedAt] = @Now
-                WHERE [Id] = @Absorbed
-                """;
+            softDelete.CommandText = DeactivateAbsorbedSql;
             AddParam(softDelete, SqlParameters.Absorbed, absorbedId);
             AddParam(softDelete, SqlParameters.Now, DateTimeOffset.UtcNow);
             await softDelete.ExecuteNonQueryAsync(ct);
 
             await using var auditCmd = _dbConnection.CreateCommand();
             auditCmd.Transaction = tx;
-            auditCmd.CommandText = """
-                INSERT INTO [dbo].[MergeAuditLog]
-                    ([Id], [SurvivingId], [AbsorbedId], [MergedBy], [MergedAt])
-                VALUES (@Id, @Surviving, @Absorbed, @MergedBy, @MergedAt)
-                """;
+            auditCmd.CommandText = InsertMergeAuditSql;
             AddParam(auditCmd, SqlParameters.Id, Guid.CreateVersion7(DateTimeOffset.UtcNow));
             AddParam(auditCmd, SqlParameters.Surviving, survivingId);
             AddParam(auditCmd, SqlParameters.Absorbed, absorbedId);
@@ -285,17 +320,9 @@ public sealed class ModerationService
     }
 
     internal static string UnacceptedValue(UserCorrection correction) =>
-        $"'{correction.NewValue}' is not a value {correction.Field} accepts.";
+        string.Format(CultureInfo.InvariantCulture, ValueNotAccepted, correction.NewValue, correction.Field);
 
-    internal static IReadOnlyList<string> MergeRepointStatements() =>
-    [
-        "UPDATE [dbo].[CrawlSources] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[ChurchAttributes] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[ServiceSchedules] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[Ministries] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[Campuses] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[UserCorrections] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-    ];
+    internal static IReadOnlyList<string> MergeRepointStatements() => RepointStatements;
 
     private static Func<Church, string, bool> Text(Action<Church, string> assign) =>
         (church, value) =>
@@ -326,20 +353,20 @@ public sealed class ModerationService
 
     private static UserCorrection MapCorrection(DbDataReader r) => new UserCorrection
     {
-        Id = (Guid)r[0],
-        ChurchId = (Guid)r[1],
-        UserId = r.IsDBNull(2) ? null : r.GetGuid(2),
-        Field = (string)r[3],
-        OldValue = r[4] is DBNull ? null : (string)r[4],
-        NewValue = (string)r[5],
-        Status = (CorrectionStatus)(int)r[6],
-        ReviewedBy = r.IsDBNull(7) ? null : r.GetGuid(7),
-        ReviewedAt = r.IsDBNull(8) ? null : r.GetFieldValue<DateTimeOffset>(8),
-        CreatedAt = r.GetFieldValue<DateTimeOffset>(9),
-        ChurchName = r[10] is DBNull ? null : (string)r[10],
-        TargetChurchName = r[11] is DBNull ? null : (string)r[11],
-        ChurchSlug = r[12] is DBNull ? null : (string)r[12],
-        TargetChurchSlug = r[13] is DBNull ? null : (string)r[13],
+        Id = (Guid)r[nameof(UserCorrection.Id)],
+        ChurchId = (Guid)r[nameof(UserCorrection.ChurchId)],
+        UserId = r[nameof(UserCorrection.UserId)] as Guid?,
+        Field = (string)r[nameof(UserCorrection.Field)],
+        OldValue = r[nameof(UserCorrection.OldValue)] as string,
+        NewValue = (string)r[nameof(UserCorrection.NewValue)],
+        Status = (CorrectionStatus)(int)r[nameof(UserCorrection.Status)],
+        ReviewedBy = r[nameof(UserCorrection.ReviewedBy)] as Guid?,
+        ReviewedAt = r[nameof(UserCorrection.ReviewedAt)] as DateTimeOffset?,
+        CreatedAt = (DateTimeOffset)r[nameof(UserCorrection.CreatedAt)],
+        ChurchName = r[nameof(UserCorrection.ChurchName)] as string,
+        TargetChurchName = r[nameof(UserCorrection.TargetChurchName)] as string,
+        ChurchSlug = r[nameof(UserCorrection.ChurchSlug)] as string,
+        TargetChurchSlug = r[nameof(UserCorrection.TargetChurchSlug)] as string,
     };
 
     private async Task<string?> ApplyMergeAsync(
@@ -373,12 +400,7 @@ public sealed class ModerationService
     private async Task CloseSuggestionsForAsync(Guid absorbedId, Guid reviewedBy, CancellationToken ct)
     {
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[UserCorrections]
-            SET [Status] = @Rejected, [ReviewedBy] = @ReviewedBy, [ReviewedAt] = @ReviewedAt
-            WHERE [Status] = 0 AND [Field] = 'merge'
-              AND ([ChurchId] = @Absorbed OR TRY_CONVERT(UNIQUEIDENTIFIER, [NewValue]) = @Absorbed)
-            """;
+        cmd.CommandText = CloseSuggestionsSql;
         AddParam(cmd, SqlParameters.Rejected, (int)CorrectionStatus.Rejected);
         AddParam(cmd, SqlParameters.ReviewedBy, reviewedBy);
         AddParam(cmd, SqlParameters.ReviewedAt, DateTimeOffset.UtcNow);
@@ -389,7 +411,7 @@ public sealed class ModerationService
     private async Task<bool> ChurchIsActiveAsync(Guid id, CancellationToken ct)
     {
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(1) FROM [dbo].[Churches] WHERE [Id] = @Id AND [IsActive] = 1";
+        cmd.CommandText = ChurchSql.ActiveCountById;
         AddParam(cmd, SqlParameters.Id, id);
         var result = await cmd.ExecuteScalarAsync(ct);
         return result is > 0;

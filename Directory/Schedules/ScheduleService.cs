@@ -10,6 +10,19 @@ public sealed class ScheduleService
 
     internal const string DayOfWeekOutOfRange = "DayOfWeek must be 0 (Sunday) through 6 (Saturday).";
 
+    private const string DeleteById = "DELETE FROM [dbo].[ServiceSchedules] WHERE [Id] = @Id";
+
+    private const string InsertSql = """
+        INSERT INTO [dbo].[ServiceSchedules] ([Id], [ChurchId], [DayOfWeek], [StartTime], [Description], [CreatedAt], [UpdatedAt])
+        VALUES (@Id, @ChurchId, @Day, @Start, @Desc, @Now, @Now)
+        """;
+
+    private const string UpdateSql = """
+        UPDATE [dbo].[ServiceSchedules]
+        SET [DayOfWeek] = @Day, [StartTime] = @Start, [Description] = @Desc, [UpdatedAt] = @Now
+        WHERE [Id] = @Id
+        """;
+
     private readonly DbConnection _dbConnection;
 
     public ScheduleService(DbConnection dbConnection) => _dbConnection = dbConnection;
@@ -27,10 +40,7 @@ public sealed class ScheduleService
         EnsureValid(schedule.Id, churchId, dayOfWeek, startTime, description, now, now);
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO [dbo].[ServiceSchedules] ([Id], [ChurchId], [DayOfWeek], [StartTime], [Description], [CreatedAt], [UpdatedAt])
-            VALUES (@Id, @ChurchId, @Day, @Start, @Desc, @Now, @Now)
-            """;
+        cmd.CommandText = InsertSql;
         AddParam(cmd, SqlParameters.Id, schedule.Id);
         AddParam(cmd, SqlParameters.ChurchId, churchId);
         AddParam(cmd, SqlParameters.Day, dayOfWeek);
@@ -50,11 +60,7 @@ public sealed class ScheduleService
 
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[ServiceSchedules]
-            SET [DayOfWeek] = @Day, [StartTime] = @Start, [Description] = @Desc, [UpdatedAt] = @Now
-            WHERE [Id] = @Id
-            """;
+        cmd.CommandText = UpdateSql;
         AddParam(cmd, SqlParameters.Id, id);
         AddParam(cmd, SqlParameters.Day, dayOfWeek);
         AddParam(cmd, SqlParameters.Start, startTime.ToTimeSpan());
@@ -67,7 +73,7 @@ public sealed class ScheduleService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "DELETE FROM [dbo].[ServiceSchedules] WHERE [Id] = @Id";
+        cmd.CommandText = DeleteById;
         AddParam(cmd, SqlParameters.Id, id);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }

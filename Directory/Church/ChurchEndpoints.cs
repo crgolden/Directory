@@ -8,18 +8,24 @@ public static class ChurchEndpoints
 {
     internal const string Route = "/churches";
 
-    private const string ChurchesModPolicy = AuthorizationPolicies.ChurchesModPolicy;
+    private const string Tag = "Churches";
+
+    private const string BySlugSegment = "/{slug}";
+
+    private const string ByIdSegment = "/{id:guid}";
+
+    private const string StateCannotBeCleared = "state cannot be cleared; a church must have one.";
 
     public static IEndpointRouteBuilder MapChurchEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup(Route).WithTags("Churches");
+        var group = app.MapGroup(Route).WithTags(Tag);
 
         group.MapGet("/", GetPageAsync);
-        group.MapGet("/{slug}", GetBySlugAsync);
-        group.MapPost("/", CreateAsync).RequireAuthorization(ChurchesModPolicy);
-        group.MapPut("/{id:guid}", ReplaceAsync).RequireAuthorization(ChurchesModPolicy);
-        group.MapPatch("/{id:guid}", PatchAsync).RequireAuthorization(ChurchesModPolicy);
-        group.MapDelete("/{id:guid}", DeleteAsync).RequireAuthorization(ChurchesModPolicy);
+        group.MapGet(BySlugSegment, GetBySlugAsync);
+        group.MapPost("/", CreateAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
+        group.MapPut(ByIdSegment, ReplaceAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
+        group.MapPatch(ByIdSegment, PatchAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
+        group.MapDelete(ByIdSegment, DeleteAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
 
         return app;
     }
@@ -27,7 +33,7 @@ public static class ChurchEndpoints
     private static async Task<IResult> GetPageAsync(int page, int pageSize, ChurchService service, CancellationToken ct)
     {
         page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, 50);
+        pageSize = Math.Clamp(pageSize, PageSizeBounds.Smallest, PageSizeBounds.Largest);
         var (items, totalCount) = await service.GetPageAsync(page, pageSize, ct);
         return Results.Ok(new PagedResult<Church>(items, totalCount, page, pageSize));
     }
@@ -42,7 +48,7 @@ public static class ChurchEndpoints
     {
         if (!Shared.Domain.StateCodes.TryParse(req.State, out _))
         {
-            return Results.BadRequest($"Unknown state code '{req.State}'.");
+            return Results.BadRequest(UnknownStateCode.Describe(req.State));
         }
 
         var created = await service.CreateAsync(req, ct);
@@ -59,7 +65,7 @@ public static class ChurchEndpoints
 
         if (!Shared.Domain.StateCodes.TryParse(req.State, out var state))
         {
-            return Results.BadRequest($"Unknown state code '{req.State}'.");
+            return Results.BadRequest(UnknownStateCode.Describe(req.State));
         }
 
         existing.CanonicalName = req.CanonicalName;
@@ -96,12 +102,12 @@ public static class ChurchEndpoints
         {
             if (req.State.Value is null)
             {
-                return Results.BadRequest("state cannot be cleared; a church must have one.");
+                return Results.BadRequest(StateCannotBeCleared);
             }
 
             if (!Shared.Domain.StateCodes.TryParse(req.State.Value, out var parsed))
             {
-                return Results.BadRequest($"Unknown state code '{req.State.Value}'.");
+                return Results.BadRequest(UnknownStateCode.Describe(req.State.Value));
             }
 
             state = parsed;

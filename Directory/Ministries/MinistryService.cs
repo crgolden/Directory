@@ -8,6 +8,19 @@ public sealed class MinistryService
 {
     internal const string NameRequired = "Name is required.";
 
+    private const string DeleteById = "DELETE FROM [dbo].[Ministries] WHERE [Id] = @Id";
+
+    private const string InsertSql = """
+        INSERT INTO [dbo].[Ministries] ([Id], [ChurchId], [Name], [Description], [CreatedAt], [UpdatedAt])
+        VALUES (@Id, @ChurchId, @Name, @Desc, @Now, @Now)
+        """;
+
+    private const string UpdateSql = """
+        UPDATE [dbo].[Ministries]
+        SET [Name] = @Name, [Description] = @Desc, [UpdatedAt] = @Now
+        WHERE [Id] = @Id
+        """;
+
     private readonly DbConnection _dbConnection;
 
     public MinistryService(DbConnection dbConnection) => _dbConnection = dbConnection;
@@ -19,10 +32,7 @@ public sealed class MinistryService
         EnsureValid(ministry.Id, churchId, name, description, now, now);
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO [dbo].[Ministries] ([Id], [ChurchId], [Name], [Description], [CreatedAt], [UpdatedAt])
-            VALUES (@Id, @ChurchId, @Name, @Desc, @Now, @Now)
-            """;
+        cmd.CommandText = InsertSql;
         AddParam(cmd, SqlParameters.Id, ministry.Id);
         AddParam(cmd, SqlParameters.ChurchId, churchId);
         AddParam(cmd, SqlParameters.Name, name);
@@ -41,11 +51,7 @@ public sealed class MinistryService
 
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[Ministries]
-            SET [Name] = @Name, [Description] = @Desc, [UpdatedAt] = @Now
-            WHERE [Id] = @Id
-            """;
+        cmd.CommandText = UpdateSql;
         AddParam(cmd, SqlParameters.Id, id);
         AddParam(cmd, SqlParameters.Name, name);
         AddParam(cmd, SqlParameters.Desc, (object?)description ?? DBNull.Value);
@@ -57,7 +63,7 @@ public sealed class MinistryService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "DELETE FROM [dbo].[Ministries] WHERE [Id] = @Id";
+        cmd.CommandText = DeleteById;
         AddParam(cmd, SqlParameters.Id, id);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }

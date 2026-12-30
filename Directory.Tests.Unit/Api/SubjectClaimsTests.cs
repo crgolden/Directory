@@ -2,6 +2,7 @@ namespace Directory.Tests.Unit.Api;
 
 using System.Security.Claims;
 using Directory.Moderation;
+using Microsoft.IdentityModel.JsonWebTokens;
 
 [Trait("Category", "Unit")]
 public sealed class SubjectClaimsTests
@@ -48,5 +49,5 @@ public sealed class SubjectClaimsTests
     }
 
     private static ClaimsPrincipal UserWithSubject(string subject) =>
-        new(new ClaimsIdentity([new Claim(AuthorizationPolicies.SubjectClaimType, subject)]));
+        new(new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, subject)]));
 }

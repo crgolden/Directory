@@ -9,25 +9,33 @@ public static class AdminEndpoints
 
     public const string ExportSegment = "/export";
 
+    private const string ImportSegment = "/import";
+
+    private const string Tag = "Admin";
+
+    private const string CsvContentType = "text/csv";
+
+    private const string CsvFileRequired = "A CSV file is required.";
+
     private static readonly HashSet<string> AllowedCsvTypes =
     [
-        "text/csv", "application/csv", "application/octet-stream",
+        CsvContentType, "application/csv", "application/octet-stream",
     ];
 
     public static IEndpointRouteBuilder MapAdminEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(Route)
-            .WithTags("Admin")
+            .WithTags(Tag)
             .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
 
-        group.MapPost("/import", async (
+        group.MapPost(ImportSegment, async (
             IFormFile file,
             AdminService service,
             CancellationToken ct) =>
         {
             if (!AllowedCsvTypes.Contains(file.ContentType))
             {
-                return Results.BadRequest("A CSV file is required.");
+                return Results.BadRequest(CsvFileRequired);
             }
 
             using var reader = new StreamReader(file.OpenReadStream());
@@ -38,7 +46,7 @@ public static class AdminEndpoints
         group.MapGet(ExportSegment, async (AdminService service, CancellationToken ct) =>
         {
             var csv = await service.ExportCsvAsync(ct);
-            return Results.Text(csv, "text/csv", System.Text.Encoding.UTF8);
+            return Results.Text(csv, CsvContentType, System.Text.Encoding.UTF8);
         });
 
         return app;

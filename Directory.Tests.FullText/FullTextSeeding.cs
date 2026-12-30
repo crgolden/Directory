@@ -1,6 +1,5 @@
 namespace Directory.Tests.FullText;
 
-using System.Data;
 using System.Globalization;
 using Directory.Tests.Integration.TestSupport;
 using Microsoft.Data.SqlClient;
@@ -41,7 +40,7 @@ internal static class FullTextSeeding
         await using var conn = await factory.OpenTestConnectionAsync(ct);
         await using var cmd = new SqlCommand(KeywordIndexedSql, conn);
         cmd.Parameters.AddWithValue("@Keyword", $"\"{keyword}\"");
-        var idParameter = cmd.Parameters.Add("@Id", SqlDbType.UniqueIdentifier);
+        var idParameter = cmd.Parameters.AddWithValue("@Id", Guid.Empty);
         foreach (var id in ids)
         {
             idParameter.Value = id;

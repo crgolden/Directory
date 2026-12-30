@@ -2,15 +2,49 @@ namespace Directory.Search;
 
 using System.Globalization;
 using System.Text;
+using Directory.Church;
 
 internal static class SearchSql
 {
-    private const string BaseColumns =
-        "c.[Id], c.[CanonicalName], c.[Slug], c.[Latitude], c.[Longitude], c.[Street], " +
-        "c.[City], c.[State], c.[Zip], c.[PhoneNumber], c.[Website], c.[EmailAddress], " +
-        "c.[DenominationId], c.[WorshipStyle], c.[PrimaryLanguage], c.[AcceptsLGBTQ], " +
-        "c.[WheelchairAccessible], c.[HasNursery], c.[HasYouthProgram], c.[ConfidenceScore], " +
-        "c.[LastVerifiedAt], c.[CreatedAt], c.[UpdatedAt], c.[IsActive]";
+    private const string SelectTotalCount = "SELECT COUNT(*) AS [TotalCount]";
+
+    private const string ThenSelectChurches = "; SELECT " + ChurchService.SelectColumns;
+
+    private const string Distance = "[dbo].[fn_HaversineDistance](@Lat, @Lng, c.[Latitude], c.[Longitude])";
+
+    private const string DistanceColumn = ", " + Distance + " AS [DistanceMiles]";
+
+    private const string PageWindow = " OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
+
+    private const string FromChurches = " FROM [dbo].[Churches] c";
+
+    private const string WhereActive = " WHERE c.[IsActive] = 1";
+
+    private const string AndState = " AND c.[State] = @State";
+
+    private const string AndDenomination = " AND c.[DenominationId] = @DenominationId";
+
+    private const string AndWorshipStyle = " AND c.[WorshipStyle] = @WorshipStyle";
+
+    private const string AndWheelchairAccessible = " AND c.[WheelchairAccessible] = @WheelchairAccessible";
+
+    private const string AndWithinRadius = " AND " + Distance + " <= @RadiusMiles";
+
+    private const string OrderByDistance = " ORDER BY " + Distance + " ASC, c.[CanonicalName] ASC";
+
+    private const string OrderByName = " ORDER BY c.[CanonicalName] ASC";
+
+    private const string AndHasSchedule =
+        " AND EXISTS (SELECT 1 FROM [dbo].[ServiceSchedules] ss WHERE ss.[ChurchId] = c.[Id]";
+
+    private const string AndDayOfWeek = " AND ss.[DayOfWeek] = @DayOfWeek";
+
+    private const string AndStartsAfter = " AND ss.[StartTime] >= @StartTimeAfter";
+
+    private const string AndStartsBefore = " AND ss.[StartTime] <= @StartTimeBefore";
+
+    private static readonly CompositeFormat TermJoin = CompositeFormat.Parse(
+        " INNER JOIN CONTAINSTABLE([dbo].[Churches], ([CanonicalName], [City]), @Q{0}) AS ft{0} ON ft{0}.[KEY] = c.[Id]");
 
     internal static string BuildQuery(SearchQuery q, out bool hasDistance)
     {
@@ -19,58 +53,57 @@ internal static class SearchSql
         var scope = BuildFromAndWhere(q, termCount, hasDistance);
 
         var sb = new StringBuilder();
-        sb.Append("SELECT COUNT(*) AS [TotalCount]");
+        sb.Append(SelectTotalCount);
         sb.Append(scope);
-        sb.Append("; SELECT ");
-        sb.Append(BaseColumns);
+        sb.Append(ThenSelectChurches);
         if (hasDistance)
         {
-            sb.Append(", [dbo].[fn_HaversineDistance](@Lat, @Lng, c.[Latitude], c.[Longitude]) AS [DistanceMiles]");
+            sb.Append(DistanceColumn);
         }
 
         sb.Append(scope);
 
         AppendOrderBy(sb, q, termCount, hasDistance);
 
-        sb.Append(" OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY");
+        sb.Append(PageWindow);
         return sb.ToString();
     }
 
     private static string BuildFromAndWhere(SearchQuery q, int termCount, bool hasDistance)
     {
         var sb = new StringBuilder();
-        sb.Append(" FROM [dbo].[Churches] c");
+        sb.Append(FromChurches);
 
         for (var term = 0; term < termCount; term++)
         {
-            sb.Append(CultureInfo.InvariantCulture, $" INNER JOIN CONTAINSTABLE([dbo].[Churches], ([CanonicalName], [City]), @Q{term}) AS ft{term} ON ft{term}.[KEY] = c.[Id]");
+            sb.AppendFormat(CultureInfo.InvariantCulture, TermJoin, term);
         }
 
-        sb.Append(" WHERE c.[IsActive] = 1");
+        sb.Append(WhereActive);
 
         if (!string.IsNullOrWhiteSpace(q.State))
         {
-            sb.Append(" AND c.[State] = @State");
+            sb.Append(AndState);
         }
 
         if (q.DenominationId.HasValue)
         {
-            sb.Append(" AND c.[DenominationId] = @DenominationId");
+            sb.Append(AndDenomination);
         }
 
         if (q.WorshipStyle.HasValue)
         {
-            sb.Append(" AND c.[WorshipStyle] = @WorshipStyle");
+            sb.Append(AndWorshipStyle);
         }
 
         if (q.WheelchairAccessible.HasValue)
         {
-            sb.Append(" AND c.[WheelchairAccessible] = @WheelchairAccessible");
+            sb.Append(AndWheelchairAccessible);
         }
 
         if (hasDistance)
         {
-            sb.Append(" AND [dbo].[fn_HaversineDistance](@Lat, @Lng, c.[Latitude], c.[Longitude]) <= @RadiusMiles");
+            sb.Append(AndWithinRadius);
         }
 
         AppendScheduleFilter(sb, q);
@@ -86,10 +119,10 @@ internal static class SearchSql
                 RelevanceOrder.Append(sb, termCount);
                 break;
             case SearchService.SortMode.Distance:
-                sb.Append(" ORDER BY [dbo].[fn_HaversineDistance](@Lat, @Lng, c.[Latitude], c.[Longitude]) ASC, c.[CanonicalName] ASC");
+                sb.Append(OrderByDistance);
                 break;
             default:
-                sb.Append(" ORDER BY c.[CanonicalName] ASC");
+                sb.Append(OrderByName);
                 break;
         }
     }
@@ -101,20 +134,20 @@ internal static class SearchSql
             return;
         }
 
-        sb.Append(" AND EXISTS (SELECT 1 FROM [dbo].[ServiceSchedules] ss WHERE ss.[ChurchId] = c.[Id]");
+        sb.Append(AndHasSchedule);
         if (q.DayOfWeek.HasValue)
         {
-            sb.Append(" AND ss.[DayOfWeek] = @DayOfWeek");
+            sb.Append(AndDayOfWeek);
         }
 
         if (q.StartTimeAfter.HasValue)
         {
-            sb.Append(" AND ss.[StartTime] >= @StartTimeAfter");
+            sb.Append(AndStartsAfter);
         }
 
         if (q.StartTimeBefore.HasValue)
         {
-            sb.Append(" AND ss.[StartTime] <= @StartTimeBefore");
+            sb.Append(AndStartsBefore);
         }
 
         sb.Append(')');

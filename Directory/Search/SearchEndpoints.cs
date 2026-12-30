@@ -8,6 +8,8 @@ public static class SearchEndpoints
 {
     public const string Route = "/search";
 
+    private const string Tag = "Search";
+
     public static IEndpointRouteBuilder MapSearchEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet(Route, async (
@@ -39,7 +41,7 @@ public static class SearchEndpoints
 
             var (items, totalCount) = await service.SearchAsync(query, ct);
             return Results.Ok(new SearchPagedResult(items, totalCount, page, pageSize));
-        }).WithTags("Search");
+        }).WithTags(Tag);
 
         return app;
     }

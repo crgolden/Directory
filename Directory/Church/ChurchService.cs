@@ -4,7 +4,6 @@ using System.Data;
 using System.Data.Common;
 using System.Text;
 using Directory.Entities;
-using Directory.Enums;
 
 public sealed class ChurchService
 {
@@ -16,6 +15,72 @@ public sealed class ChurchService
         "c.[DenominationId], c.[WorshipStyle], c.[PrimaryLanguage], c.[AcceptsLGBTQ], " +
         "c.[WheelchairAccessible], c.[HasNursery], c.[HasYouthProgram], c.[ConfidenceScore], " +
         "c.[LastVerifiedAt], c.[CreatedAt], c.[UpdatedAt], c.[IsActive]";
+
+    private const string SelectBySlugSql = $"""
+        SELECT {SelectColumns}
+        FROM [dbo].[Churches] c
+        WHERE c.[Slug] = @Slug AND c.[IsActive] = 1
+        """;
+
+    private const string SelectByIdSql = $"""
+        SELECT {SelectColumns}
+        FROM [dbo].[Churches] c
+        WHERE c.[Id] = @Id
+        """;
+
+    private const string InsertSql = """
+        INSERT INTO [dbo].[Churches]
+            ([Id], [CanonicalName], [Slug], [Latitude], [Longitude], [Street], [City], [State],
+             [Zip], [PhoneNumber], [Website], [EmailAddress], [DenominationId], [WorshipStyle],
+             [PrimaryLanguage], [AcceptsLGBTQ], [WheelchairAccessible], [HasNursery], [HasYouthProgram],
+             [ConfidenceScore], [LastVerifiedAt], [CreatedAt], [UpdatedAt], [IsActive])
+        VALUES
+            (@Id, @CanonicalName, @Slug, @Latitude, @Longitude, @Street, @City, @State,
+             @Zip, @PhoneNumber, @Website, @EmailAddress, @DenominationId, @WorshipStyle,
+             @PrimaryLanguage, @AcceptsLGBTQ, @WheelchairAccessible, @HasNursery, @HasYouthProgram,
+             @ConfidenceScore, @LastVerifiedAt, @CreatedAt, @UpdatedAt, @IsActive)
+        """;
+
+    private const string UpdateSql = """
+        UPDATE [dbo].[Churches]
+        SET [CanonicalName] = @CanonicalName, [Slug] = @Slug,
+            [Latitude] = @Latitude, [Longitude] = @Longitude,
+            [Street] = @Street, [City] = @City, [State] = @State, [Zip] = @Zip,
+            [PhoneNumber] = @PhoneNumber, [Website] = @Website, [EmailAddress] = @EmailAddress,
+            [DenominationId] = @DenominationId, [WorshipStyle] = @WorshipStyle,
+            [PrimaryLanguage] = @PrimaryLanguage, [AcceptsLGBTQ] = @AcceptsLGBTQ,
+            [WheelchairAccessible] = @WheelchairAccessible, [HasNursery] = @HasNursery,
+            [HasYouthProgram] = @HasYouthProgram, [ConfidenceScore] = @ConfidenceScore,
+            [LastVerifiedAt] = @LastVerifiedAt, [UpdatedAt] = @UpdatedAt
+        WHERE [Id] = @Id
+        """;
+
+    private const string DeactivateSql = """
+        UPDATE [dbo].[Churches]
+        SET [IsActive] = 0, [UpdatedAt] = @UpdatedAt
+        WHERE [Id] = @Id
+        """;
+
+    private const string SelectSchedulesSql = """
+        SELECT [Id], [ChurchId], [CampusId], [DayOfWeek], [StartTime], [Description], [CreatedAt], [UpdatedAt]
+        FROM [dbo].[ServiceSchedules]
+        WHERE [ChurchId] = @Id
+        ORDER BY [DayOfWeek] ASC, [StartTime] ASC
+        """;
+
+    private const string SelectMinistriesSql = """
+        SELECT [Id], [ChurchId], [Name], [Description], [CreatedAt], [UpdatedAt]
+        FROM [dbo].[Ministries]
+        WHERE [ChurchId] = @Id
+        ORDER BY [Name] ASC
+        """;
+
+    private const string SelectCampusesSql = """
+        SELECT [Id], [ChurchId], [Name], [Street], [City], [State], [Zip], [Latitude], [Longitude], [CreatedAt], [UpdatedAt]
+        FROM [dbo].[Campuses]
+        WHERE [ChurchId] = @Id
+        ORDER BY [Name] ASC
+        """;
 
     private readonly DbConnection _dbConnection;
 
@@ -29,7 +94,7 @@ public sealed class ChurchService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = ChurchSql.ActivePage();
+        cmd.CommandText = ChurchSql.ActivePage;
         AddParam(cmd, SqlParameters.Offset, (page - 1) * pageSize);
         AddParam(cmd, SqlParameters.PageSize, pageSize);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -43,7 +108,7 @@ public sealed class ChurchService
         var items = new List<Church>();
         while (await reader.ReadAsync(ct))
         {
-            if (Map(reader) is { } church)
+            if (ChurchRow.Map(reader) is { } church)
             {
                 items.Add(church);
             }
@@ -58,11 +123,7 @@ public sealed class ChurchService
         Church? church;
         await using (var cmd = _dbConnection.CreateCommand())
         {
-            cmd.CommandText = $"""
-                SELECT {SelectColumns}
-                FROM [dbo].[Churches] c
-                WHERE c.[Slug] = @Slug AND c.[IsActive] = 1
-                """;
+            cmd.CommandText = SelectBySlugSql;
             AddParam(cmd, SqlParameters.Slug, slug);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct))
@@ -70,7 +131,7 @@ public sealed class ChurchService
                 return null;
             }
 
-            church = Map(reader);
+            church = ChurchRow.Map(reader);
         }
 
         if (church is null)
@@ -88,11 +149,7 @@ public sealed class ChurchService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = $"""
-            SELECT {SelectColumns}
-            FROM [dbo].[Churches] c
-            WHERE c.[Id] = @Id
-            """;
+        cmd.CommandText = SelectByIdSql;
         AddParam(cmd, SqlParameters.Id, id);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct))
@@ -100,7 +157,7 @@ public sealed class ChurchService
             return null;
         }
 
-        return Map(reader);
+        return ChurchRow.Map(reader);
     }
 
     public async Task<Church> CreateAsync(ChurchRequest request, CancellationToken ct = default)
@@ -108,7 +165,7 @@ public sealed class ChurchService
         ArgumentNullException.ThrowIfNull(request);
         if (!Shared.Domain.StateCodes.TryParse(request.State, out var state))
         {
-            throw new ArgumentException($"Unknown state code '{request.State}'.", nameof(request));
+            throw new ArgumentException(UnknownStateCode.Describe(request.State), nameof(request));
         }
 
         await EnsureOpenAsync(ct);
@@ -137,18 +194,7 @@ public sealed class ChurchService
         var now = DateTimeOffset.UtcNow;
         EnsureValid(church, now, now);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO [dbo].[Churches]
-                ([Id], [CanonicalName], [Slug], [Latitude], [Longitude], [Street], [City], [State],
-                 [Zip], [PhoneNumber], [Website], [EmailAddress], [DenominationId], [WorshipStyle],
-                 [PrimaryLanguage], [AcceptsLGBTQ], [WheelchairAccessible], [HasNursery], [HasYouthProgram],
-                 [ConfidenceScore], [LastVerifiedAt], [CreatedAt], [UpdatedAt], [IsActive])
-            VALUES
-                (@Id, @CanonicalName, @Slug, @Latitude, @Longitude, @Street, @City, @State,
-                 @Zip, @PhoneNumber, @Website, @EmailAddress, @DenominationId, @WorshipStyle,
-                 @PrimaryLanguage, @AcceptsLGBTQ, @WheelchairAccessible, @HasNursery, @HasYouthProgram,
-                 @ConfidenceScore, @LastVerifiedAt, @CreatedAt, @UpdatedAt, @IsActive)
-            """;
+        cmd.CommandText = InsertSql;
         BindChurch(cmd, church);
         AddParam(cmd, SqlParameters.CreatedAt, now);
         AddParam(cmd, SqlParameters.UpdatedAt, now);
@@ -162,19 +208,7 @@ public sealed class ChurchService
         EnsureValid(church, church.CreatedAt, DateTimeOffset.UtcNow);
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[Churches]
-            SET [CanonicalName] = @CanonicalName, [Slug] = @Slug,
-                [Latitude] = @Latitude, [Longitude] = @Longitude,
-                [Street] = @Street, [City] = @City, [State] = @State, [Zip] = @Zip,
-                [PhoneNumber] = @PhoneNumber, [Website] = @Website, [EmailAddress] = @EmailAddress,
-                [DenominationId] = @DenominationId, [WorshipStyle] = @WorshipStyle,
-                [PrimaryLanguage] = @PrimaryLanguage, [AcceptsLGBTQ] = @AcceptsLGBTQ,
-                [WheelchairAccessible] = @WheelchairAccessible, [HasNursery] = @HasNursery,
-                [HasYouthProgram] = @HasYouthProgram, [ConfidenceScore] = @ConfidenceScore,
-                [LastVerifiedAt] = @LastVerifiedAt, [UpdatedAt] = @UpdatedAt
-            WHERE [Id] = @Id
-            """;
+        cmd.CommandText = UpdateSql;
         BindChurch(cmd, church);
         AddParam(cmd, SqlParameters.UpdatedAt, DateTimeOffset.UtcNow);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
@@ -184,7 +218,7 @@ public sealed class ChurchService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(1) FROM [dbo].[Churches] WHERE [Id] = @Id AND [IsActive] = 1";
+        cmd.CommandText = ChurchSql.ActiveCountById;
         AddParam(cmd, SqlParameters.Id, id);
         var result = await cmd.ExecuteScalarAsync(ct);
         return result is > 0;
@@ -194,11 +228,7 @@ public sealed class ChurchService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE [dbo].[Churches]
-            SET [IsActive] = 0, [UpdatedAt] = @UpdatedAt
-            WHERE [Id] = @Id
-            """;
+        cmd.CommandText = DeactivateSql;
         AddParam(cmd, SqlParameters.Id, id);
         AddParam(cmd, SqlParameters.UpdatedAt, DateTimeOffset.UtcNow);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
@@ -283,51 +313,10 @@ public sealed class ChurchService
         return sb.ToString().TrimEnd('-');
     }
 
-    private static Church? Map(DbDataReader r)
-    {
-        if (!Shared.Domain.StateCodes.TryParse((string)r[7], out var state))
-        {
-            return null;
-        }
-
-        return new Church
-        {
-            Id = (Guid)r[0],
-            CanonicalName = (string)r[1],
-            Slug = (string)r[2],
-            Latitude = (double)r[3],
-            Longitude = (double)r[4],
-            Street = r[5] is DBNull ? null : (string)r[5],
-            City = (string)r[6],
-            State = state,
-            Zip = (string)r[8],
-            PhoneNumber = r[9] is DBNull ? null : (string)r[9],
-            Website = r[10] is DBNull ? null : (string)r[10],
-            EmailAddress = r[11] is DBNull ? null : (string)r[11],
-            DenominationId = r[12] is DBNull ? null : (Guid)r[12],
-            WorshipStyle = (WorshipStyle)(int)r[13],
-            PrimaryLanguage = (string)r[14],
-            AcceptsLGBTQ = r[15] is DBNull ? null : (bool)r[15],
-            WheelchairAccessible = r[16] is DBNull ? null : (bool)r[16],
-            HasNursery = r[17] is DBNull ? null : (bool)r[17],
-            HasYouthProgram = r[18] is DBNull ? null : (bool)r[18],
-            ConfidenceScore = (decimal)r[19],
-            LastVerifiedAt = r.IsDBNull(20) ? null : r.GetFieldValue<DateTimeOffset>(20),
-            CreatedAt = r.GetFieldValue<DateTimeOffset>(21),
-            UpdatedAt = r.GetFieldValue<DateTimeOffset>(22),
-            IsActive = (bool)r[23],
-        };
-    }
-
     private async Task<IReadOnlyList<ServiceSchedule>> LoadSchedulesAsync(Guid churchId, CancellationToken ct)
     {
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            SELECT [Id], [ChurchId], [CampusId], [DayOfWeek], [StartTime], [Description], [CreatedAt], [UpdatedAt]
-            FROM [dbo].[ServiceSchedules]
-            WHERE [ChurchId] = @Id
-            ORDER BY [DayOfWeek] ASC, [StartTime] ASC
-            """;
+        cmd.CommandText = SelectSchedulesSql;
         AddParam(cmd, SqlParameters.Id, churchId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var schedules = new List<ServiceSchedule>();
@@ -335,14 +324,14 @@ public sealed class ChurchService
         {
             schedules.Add(new ServiceSchedule
             {
-                Id = (Guid)reader[0],
-                ChurchId = (Guid)reader[1],
-                CampusId = reader[2] is DBNull ? null : (Guid)reader[2],
-                DayOfWeek = (DayOfWeek)Convert.ToInt32(reader[3], System.Globalization.CultureInfo.InvariantCulture),
-                StartTime = TimeOnly.FromTimeSpan((TimeSpan)reader[4]),
-                Description = reader[5] is DBNull ? null : (string)reader[5],
-                CreatedAt = reader.GetFieldValue<DateTimeOffset>(6),
-                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(7),
+                Id = (Guid)reader[nameof(ServiceSchedule.Id)],
+                ChurchId = (Guid)reader[nameof(ServiceSchedule.ChurchId)],
+                CampusId = reader[nameof(ServiceSchedule.CampusId)] as Guid?,
+                DayOfWeek = (DayOfWeek)Convert.ToInt32(reader[nameof(ServiceSchedule.DayOfWeek)], System.Globalization.CultureInfo.InvariantCulture),
+                StartTime = TimeOnly.FromTimeSpan((TimeSpan)reader[nameof(ServiceSchedule.StartTime)]),
+                Description = reader[nameof(ServiceSchedule.Description)] as string,
+                CreatedAt = (DateTimeOffset)reader[nameof(ServiceSchedule.CreatedAt)],
+                UpdatedAt = (DateTimeOffset)reader[nameof(ServiceSchedule.UpdatedAt)],
             });
         }
 
@@ -352,12 +341,7 @@ public sealed class ChurchService
     private async Task<IReadOnlyList<Ministry>> LoadMinistriesAsync(Guid churchId, CancellationToken ct)
     {
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            SELECT [Id], [ChurchId], [Name], [Description], [CreatedAt], [UpdatedAt]
-            FROM [dbo].[Ministries]
-            WHERE [ChurchId] = @Id
-            ORDER BY [Name] ASC
-            """;
+        cmd.CommandText = SelectMinistriesSql;
         AddParam(cmd, SqlParameters.Id, churchId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var ministries = new List<Ministry>();
@@ -365,12 +349,12 @@ public sealed class ChurchService
         {
             ministries.Add(new Ministry
             {
-                Id = (Guid)reader[0],
-                ChurchId = (Guid)reader[1],
-                Name = (string)reader[2],
-                Description = reader[3] is DBNull ? null : (string)reader[3],
-                CreatedAt = reader.GetFieldValue<DateTimeOffset>(4),
-                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(5),
+                Id = (Guid)reader[nameof(Ministry.Id)],
+                ChurchId = (Guid)reader[nameof(Ministry.ChurchId)],
+                Name = (string)reader[nameof(Ministry.Name)],
+                Description = reader[nameof(Ministry.Description)] as string,
+                CreatedAt = (DateTimeOffset)reader[nameof(Ministry.CreatedAt)],
+                UpdatedAt = (DateTimeOffset)reader[nameof(Ministry.UpdatedAt)],
             });
         }
 
@@ -380,35 +364,30 @@ public sealed class ChurchService
     private async Task<IReadOnlyList<Campus>> LoadCampusesAsync(Guid churchId, CancellationToken ct)
     {
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            SELECT [Id], [ChurchId], [Name], [Street], [City], [State], [Zip], [Latitude], [Longitude], [CreatedAt], [UpdatedAt]
-            FROM [dbo].[Campuses]
-            WHERE [ChurchId] = @Id
-            ORDER BY [Name] ASC
-            """;
+        cmd.CommandText = SelectCampusesSql;
         AddParam(cmd, SqlParameters.Id, churchId);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var campuses = new List<Campus>();
         while (await reader.ReadAsync(ct))
         {
-            if (!Shared.Domain.StateCodes.TryParse((string)reader[5], out var state))
+            if (!Shared.Domain.StateCodes.TryParse((string)reader[nameof(Campus.State)], out var state))
             {
                 continue;
             }
 
             campuses.Add(new Campus
             {
-                Id = (Guid)reader[0],
-                ChurchId = (Guid)reader[1],
-                Name = (string)reader[2],
-                Street = reader[3] is DBNull ? null : (string)reader[3],
-                City = (string)reader[4],
+                Id = (Guid)reader[nameof(Campus.Id)],
+                ChurchId = (Guid)reader[nameof(Campus.ChurchId)],
+                Name = (string)reader[nameof(Campus.Name)],
+                Street = reader[nameof(Campus.Street)] as string,
+                City = (string)reader[nameof(Campus.City)],
                 State = state,
-                Zip = (string)reader[6],
-                Latitude = (double)reader[7],
-                Longitude = (double)reader[8],
-                CreatedAt = reader.GetFieldValue<DateTimeOffset>(9),
-                UpdatedAt = reader.GetFieldValue<DateTimeOffset>(10),
+                Zip = (string)reader[nameof(Campus.Zip)],
+                Latitude = (double)reader[nameof(Campus.Latitude)],
+                Longitude = (double)reader[nameof(Campus.Longitude)],
+                CreatedAt = (DateTimeOffset)reader[nameof(Campus.CreatedAt)],
+                UpdatedAt = (DateTimeOffset)reader[nameof(Campus.UpdatedAt)],
             });
         }
 
@@ -433,7 +412,7 @@ public sealed class ChurchService
     private async Task<bool> SlugExistsAsync(string slug, CancellationToken ct)
     {
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(1) FROM [dbo].[Churches] WHERE [Slug] = @Slug";
+        cmd.CommandText = ChurchSql.CountBySlug;
         AddParam(cmd, SqlParameters.Slug, slug);
         var result = await cmd.ExecuteScalarAsync(ct);
         return result is > 0;

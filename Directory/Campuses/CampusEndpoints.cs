@@ -9,6 +9,10 @@ public static class CampusEndpoints
 {
     internal const string Route = "/campuses";
 
+    private const string Tag = "Campuses";
+
+    private const string RequiredFieldsMissing = "Name, City, State, and Zip are required, and State must be a USPS code.";
+
     public static IEndpointRouteBuilder MapCampusEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost($"{ChurchEndpoints.Route}/{{churchId:guid}}{Route}", async (
@@ -19,12 +23,12 @@ public static class CampusEndpoints
         {
             if (!IsValid(req) || !Shared.Domain.StateCodes.TryParse(req.State, out var state))
             {
-                return Results.BadRequest("Name, City, State, and Zip are required, and State must be a USPS code.");
+                return Results.BadRequest(RequiredFieldsMissing);
             }
 
             var created = await service.CreateAsync(churchId, ToCampus(churchId, req, state), ct);
             return Results.Created($"{Route}/{created.Id}", created);
-        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags("Campuses");
+        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags(Tag);
 
         app.MapPut($"{Route}/{{id:guid}}", async (
             Guid id,
@@ -34,20 +38,20 @@ public static class CampusEndpoints
         {
             if (!IsValid(req) || !Shared.Domain.StateCodes.TryParse(req.State, out var state))
             {
-                return Results.BadRequest("Name, City, State, and Zip are required, and State must be a USPS code.");
+                return Results.BadRequest(RequiredFieldsMissing);
             }
 
             return await service.UpdateAsync(id, ToCampus(Guid.Empty, req, state), ct)
                 ? Results.NoContent()
                 : Results.NotFound();
-        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags("Campuses");
+        }).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags(Tag);
 
         app.MapDelete($"{Route}/{{id:guid}}", async (
             Guid id,
             CampusService service,
             CancellationToken ct) =>
             await service.DeleteAsync(id, ct) ? Results.NoContent() : Results.NotFound())
-            .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags("Campuses");
+            .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy).WithTags(Tag);
 
         return app;
     }

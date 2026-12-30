@@ -17,21 +17,23 @@ public static class ModerationEndpoints
 
     internal const string MergeSegment = "/merge";
 
-    private const string ChurchesModPolicy = AuthorizationPolicies.ChurchesModPolicy;
+    private const string Tag = "Moderation";
+
+    private const string ByIdSegment = "/{id:guid}";
 
     public static IEndpointRouteBuilder MapModerationEndpoints(this IEndpointRouteBuilder app)
     {
         var modGroup = app.MapGroup(Route)
-            .WithTags("Moderation");
+            .WithTags(Tag);
 
-        modGroup.MapGet("/", GetCorrectionsAsync).RequireAuthorization(ChurchesModPolicy);
-        modGroup.MapGet("/{id:guid}", GetCorrectionAsync).RequireAuthorization(ChurchesModPolicy);
+        modGroup.MapGet("/", GetCorrectionsAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
+        modGroup.MapGet(ByIdSegment, GetCorrectionAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
         modGroup.MapPost("/", SubmitCorrectionAsync).RequireAuthorization(AuthorizationPolicies.DirectoryPolicy);
-        modGroup.MapPatch($"/{{id:guid}}{ApproveSegment}", ApproveCorrectionAsync).RequireAuthorization(ChurchesModPolicy);
-        modGroup.MapPatch($"/{{id:guid}}{RejectSegment}", RejectCorrectionAsync).RequireAuthorization(ChurchesModPolicy);
+        modGroup.MapPatch($"/{{id:guid}}{ApproveSegment}", ApproveCorrectionAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
+        modGroup.MapPatch($"/{{id:guid}}{RejectSegment}", RejectCorrectionAsync).RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
         app.MapPost($"{ChurchEndpoints.Route}/{{survivingId:guid}}{MergeSegment}/{{absorbedId:guid}}", MergeChurchesAsync)
-            .WithTags("Moderation")
-            .RequireAuthorization(ChurchesModPolicy);
+            .WithTags(Tag)
+            .RequireAuthorization(AuthorizationPolicies.ChurchesModPolicy);
 
         return app;
     }

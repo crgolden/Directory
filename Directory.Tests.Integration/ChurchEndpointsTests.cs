@@ -208,9 +208,12 @@ public sealed class ChurchEndpointsTests : IClassFixture<DirectoryWebApplication
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    private async Task<JsonElement> GetPageAsync(int page, int pageSize) =>
-        await _client.GetFromJsonAsync<JsonElement>(
-            $"{ChurchEndpoints.Route}?page={page}&pageSize={pageSize}", TestContext.Current.CancellationToken);
+    private async Task<JsonElement> GetPageAsync(int page, int pageSize)
+    {
+        var response = await _client.GetAsync($"{ChurchEndpoints.Route}?page={page}&pageSize={pageSize}", TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+    }
 
     private async Task<Guid> CreateChurchAndGetIdAsync()
     {

@@ -24,7 +24,7 @@ public sealed class ModerationEndpointsTests : IClassFixture<DirectoryWebApplica
 
     private const int OnePerPage = 1;
 
-    private static readonly TimeSpan SubmissionGap = TimeSpan.FromDays(1);
+    private static readonly TimeSpan SubmissionGap = new(TimeSpan.TicksPerDay);
 
     private readonly DirectoryWebApplicationFactory _factory;
     private readonly HttpClient _client;

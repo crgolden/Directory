@@ -10,16 +10,14 @@ internal static class AuthorizationPolicies
 
     internal const string ChurchesModPolicy = "ChurchesMod";
 
-    internal const string ScopeClaimType = OpenIdConnectParameterNames.Scope;
-
     internal const string DirectoryScope = "directory";
 
     internal const string ChurchesModClaimType = "churches.mod";
 
     internal const string ChurchesModClaimValue = "true";
 
-    internal const string SubjectClaimType = JwtRegisteredClaimNames.Sub;
-
     internal static bool GrantsChurchesMod(ClaimsPrincipal user) =>
-        user.HasClaim(ChurchesModClaimType, ChurchesModClaimValue);
+        user.HasClaim(OpenIdConnectParameterNames.Scope, DirectoryScope)
+        && user.HasClaim(claim => string.Equals(claim.Type, JwtRegisteredClaimNames.Sub, StringComparison.Ordinal))
+        && user.HasClaim(ChurchesModClaimType, ChurchesModClaimValue);
 }

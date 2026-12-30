@@ -13,6 +13,24 @@ public sealed class CrawlingService
     private const string SelectColumns =
         "c.[Id], c.[ChurchId], c.[Url], c.[LastCrawledAt], c.[LastStatus], c.[CreatedAt], c.[UpdatedAt]";
 
+    private const string SelectNewestFirst =
+        "SELECT " + SelectColumns + " FROM [dbo].[CrawlSources] c ORDER BY c.[CreatedAt] DESC";
+
+    private const string SelectUrlById = "SELECT [Url] FROM [dbo].[CrawlSources] WHERE [Id] = @Id";
+
+    private const string DeleteById = "DELETE FROM [dbo].[CrawlSources] WHERE [Id] = @Id";
+
+    private const string InsertSql = """
+        INSERT INTO [dbo].[CrawlSources] ([Id], [ChurchId], [Url], [LastStatus], [CreatedAt], [UpdatedAt])
+        VALUES (@Id, @ChurchId, @Url, @LastStatus, @CreatedAt, @UpdatedAt)
+        """;
+
+    private const string MarkPendingSql = """
+        UPDATE [dbo].[CrawlSources]
+        SET [LastStatus] = @Status, [UpdatedAt] = @Now
+        WHERE [Id] = @Id
+        """;
+
     private readonly DbConnection _dbConnection;
     private readonly ServiceBusClient _serviceBusClient;
 
@@ -26,7 +44,7 @@ public sealed class CrawlingService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = $"SELECT {SelectColumns} FROM [dbo].[CrawlSources] c ORDER BY c.[CreatedAt] DESC";
+        cmd.CommandText = SelectNewestFirst;
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var items = new List<CrawlSource>();
         while (await reader.ReadAsync(ct))
@@ -49,10 +67,7 @@ public sealed class CrawlingService
         var now = DateTimeOffset.UtcNow;
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO [dbo].[CrawlSources] ([Id], [ChurchId], [Url], [LastStatus], [CreatedAt], [UpdatedAt])
-            VALUES (@Id, @ChurchId, @Url, @LastStatus, @CreatedAt, @UpdatedAt)
-            """;
+        cmd.CommandText = InsertSql;
         AddParam(cmd, SqlParameters.Id, source.Id);
         AddParam(cmd, SqlParameters.ChurchId, churchId.HasValue ? churchId.Value : DBNull.Value);
         AddParam(cmd, SqlParameters.Url, url.AbsoluteUri);
@@ -67,7 +82,7 @@ public sealed class CrawlingService
     {
         await EnsureOpenAsync(ct);
         await using var cmd = _dbConnection.CreateCommand();
-        cmd.CommandText = "DELETE FROM [dbo].[CrawlSources] WHERE [Id] = @Id";
+        cmd.CommandText = DeleteById;
         AddParam(cmd, SqlParameters.Id, id);
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
@@ -76,7 +91,7 @@ public sealed class CrawlingService
     {
         await EnsureOpenAsync(ct);
         await using var lookupCmd = _dbConnection.CreateCommand();
-        lookupCmd.CommandText = "SELECT [Url] FROM [dbo].[CrawlSources] WHERE [Id] = @Id";
+        lookupCmd.CommandText = SelectUrlById;
         AddParam(lookupCmd, SqlParameters.Id, id);
         var url = await lookupCmd.ExecuteScalarAsync(ct) as string;
         if (url is null)
@@ -89,11 +104,7 @@ public sealed class CrawlingService
         await serviceBusSender.SendMessageAsync(new ServiceBusMessage(payload), ct);
 
         await using var updateCmd = _dbConnection.CreateCommand();
-        updateCmd.CommandText = """
-            UPDATE [dbo].[CrawlSources]
-            SET [LastStatus] = @Status, [UpdatedAt] = @Now
-            WHERE [Id] = @Id
-            """;
+        updateCmd.CommandText = MarkPendingSql;
         AddParam(updateCmd, SqlParameters.Id, id);
         AddParam(updateCmd, SqlParameters.Status, (int)CrawlStatus.Pending);
         AddParam(updateCmd, SqlParameters.Now, DateTimeOffset.UtcNow);
@@ -111,13 +122,13 @@ public sealed class CrawlingService
 
     private static CrawlSource Map(DbDataReader r) => new CrawlSource
     {
-        Id = (Guid)r[0],
-        ChurchId = r[1] is DBNull ? null : (Guid)r[1],
-        Url = new Uri((string)r[2]),
-        LastCrawledAt = r.IsDBNull(3) ? null : r.GetFieldValue<DateTimeOffset>(3),
-        LastStatus = (CrawlStatus)(int)r[4],
-        CreatedAt = r.GetFieldValue<DateTimeOffset>(5),
-        UpdatedAt = r.GetFieldValue<DateTimeOffset>(6),
+        Id = (Guid)r[nameof(CrawlSource.Id)],
+        ChurchId = r[nameof(CrawlSource.ChurchId)] as Guid?,
+        Url = new Uri((string)r[nameof(CrawlSource.Url)]),
+        LastCrawledAt = r[nameof(CrawlSource.LastCrawledAt)] as DateTimeOffset?,
+        LastStatus = (CrawlStatus)(int)r[nameof(CrawlSource.LastStatus)],
+        CreatedAt = (DateTimeOffset)r[nameof(CrawlSource.CreatedAt)],
+        UpdatedAt = (DateTimeOffset)r[nameof(CrawlSource.UpdatedAt)],
     };
 
     private async Task EnsureOpenAsync(CancellationToken ct)

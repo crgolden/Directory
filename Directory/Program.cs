@@ -19,11 +19,13 @@ using Elastic.Ingest.Elasticsearch;
 using Elastic.Ingest.Elasticsearch.DataStreams;
 using Elastic.Serilog.Sinks;
 using Elastic.Transport;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Azure;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using OpenTelemetry.Instrumentation.AspNetCore;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -36,25 +38,25 @@ Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
-    var oidcAuthority = builder.Configuration.GetRequired<Uri>("OidcAuthority");
+    var oidcAuthority = builder.Configuration.GetRequired<Uri>(SettingKeys.OidcAuthority);
     var sqlConnectionStringBuilder = builder.Configuration.GetRequiredSection(nameof(SqlConnectionStringBuilder)).Get<SqlConnectionStringBuilder>() ?? throw new InvalidOperationException($"Invalid '{nameof(SqlConnectionStringBuilder)}' section.");
     if (builder.Environment.IsProduction())
     {
         var defaultAzureCredentialOptions = builder.Configuration.GetRequiredSection(nameof(DefaultAzureCredentialOptions)).Get<DefaultAzureCredentialOptions>() ?? throw new InvalidOperationException($"Invalid '{nameof(DefaultAzureCredentialOptions)}' section.");
         var tokenCredential = new DefaultAzureCredential(defaultAzureCredentialOptions);
-        Uri blobUri = builder.Configuration.GetRequired<Uri>("BlobUri"),
-            dataProtectionKeyIdentifier = builder.Configuration.GetRequired<Uri>("DataProtectionKeyIdentifier"),
-            elasticsearchNode = builder.Configuration.GetRequired<Uri>("ElasticsearchNode");
-        string applicationName = builder.Configuration.GetRequired<string>("WEBSITE_SITE_NAME"),
-            serviceBusNamespace = builder.Configuration.GetRequired<string>("ServiceBusNamespace");
-        builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options => options.Filter = context => !context.Request.Path.StartsWithSegments("/health", StringComparison.OrdinalIgnoreCase));
+        Uri blobUri = builder.Configuration.GetRequired<Uri>(SettingKeys.BlobUri),
+            dataProtectionKeyIdentifier = builder.Configuration.GetRequired<Uri>(SettingKeys.DataProtectionKeyIdentifier),
+            elasticsearchNode = builder.Configuration.GetRequired<Uri>(SettingKeys.ElasticsearchNode);
+        string applicationName = builder.Configuration.GetRequired<string>(SettingKeys.WebsiteSiteName),
+            serviceBusNamespace = builder.Configuration.GetRequired<string>(SettingKeys.ServiceBusNamespace);
+        builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options => options.Filter = context => !context.Request.Path.StartsWithSegments(HostingConstants.HealthRoute, StringComparison.OrdinalIgnoreCase));
         builder.Logging.AddOpenTelemetry(openTelemetryLoggerOptions =>
         {
             openTelemetryLoggerOptions.IncludeFormattedMessage = true;
             openTelemetryLoggerOptions.IncludeScopes = true;
         });
-        var elasticsearchUsername = builder.Configuration.GetRequired<string>("ElasticsearchUsername");
-        var elasticsearchPassword = builder.Configuration.GetRequired<string>("ElasticsearchPassword");
+        var elasticsearchUsername = builder.Configuration.GetRequired<string>(SettingKeys.ElasticsearchUsername);
+        var elasticsearchPassword = builder.Configuration.GetRequired<string>(SettingKeys.ElasticsearchPassword);
         builder.Services
             .AddSerilog((serviceProvider, loggerConfiguration) => loggerConfiguration
                 .ReadFrom.Configuration(builder.Configuration)
@@ -64,7 +66,7 @@ try
                     [elasticsearchNode],
                     elasticsearchSinkOptions =>
                     {
-                        elasticsearchSinkOptions.DataStream = new DataStreamName("logs", "app", nameof(Directory));
+                        elasticsearchSinkOptions.DataStream = new DataStreamName(HostingConstants.LogDataStreamType, HostingConstants.LogDataStreamDataset, nameof(Directory));
                         elasticsearchSinkOptions.BootstrapMethod = BootstrapMethod.Failure;
                         elasticsearchSinkOptions.TextFormatting.MapCustom = (ecsDocument, _) =>
                         {
@@ -80,21 +82,21 @@ try
                     }))
             .AddOpenTelemetry()
             .ConfigureResource(resourceBuilder => resourceBuilder
-                .AddService(applicationName, null, typeof(Program).Assembly.GetName().Version?.ToString() ?? "0.0.0")
+                .AddService(applicationName, null, typeof(Program).Assembly.GetName().Version?.ToString() ?? HostingConstants.UnversionedAssembly)
                 .AddAttributes(new Dictionary<string, object>
                 {
-                    ["deployment.environment"] = builder.Environment.EnvironmentName.ToLowerInvariant()
+                    [HostingConstants.DeploymentEnvironmentAttribute] = builder.Environment.EnvironmentName.ToLowerInvariant()
                 }))
             .WithMetrics(meterProviderBuilder => meterProviderBuilder
-                .AddMeter("Microsoft.AspNetCore.Hosting")
+                .AddMeter(HostingConstants.HostingMeterName)
                 .AddRuntimeInstrumentation()
-                .AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration.GetRequired<string>("AlloyEndpoint"))))
+                .AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration.GetRequired<string>(SettingKeys.AlloyEndpoint))))
             .WithTracing(tracerProviderBuilder => tracerProviderBuilder
                 .SetSampler(new AlwaysOnSampler())
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddSqlClientInstrumentation()
-                .AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration.GetRequired<string>("AlloyEndpoint"))))
+                .AddOtlpExporter(o => o.Endpoint = new Uri(builder.Configuration.GetRequired<string>(SettingKeys.AlloyEndpoint))))
             .Services
             .AddDataProtection()
             .SetApplicationName(applicationName)
@@ -108,7 +110,7 @@ try
     }
     else
     {
-        var serviceBusConnectionString = builder.Configuration.GetRequired<string>("ServiceBusConnectionString");
+        var serviceBusConnectionString = builder.Configuration.GetRequired<string>(SettingKeys.ServiceBusConnectionString);
         builder.Services
             .AddSerilog((serviceProvider, loggerConfiguration) => loggerConfiguration
                 .ReadFrom.Configuration(builder.Configuration)
@@ -142,7 +144,7 @@ try
         .AddPolicy(AuthorizationPolicies.DirectoryPolicy, policy =>
         {
             policy.RequireAuthenticatedUser();
-            policy.RequireClaim(AuthorizationPolicies.ScopeClaimType, AuthorizationPolicies.DirectoryScope);
+            policy.RequireClaim(OpenIdConnectParameterNames.Scope, AuthorizationPolicies.DirectoryScope);
         })
         .AddPolicy(AuthorizationPolicies.ChurchesModPolicy, policy =>
         {
@@ -150,6 +152,7 @@ try
             policy.RequireAssertion(context => AuthorizationPolicies.GrantsChurchesMod(context.User));
         });
     builder.Services
+        .AddSingleton<IAuthorizationMiddlewareResultHandler, AccessDecisionTrace>()
         .AddScoped<AdminService>()
         .AddScoped<ChurchService>()
         .AddScoped<SearchService>()
@@ -193,7 +196,13 @@ try
         app.UseHsts();
     }
 
-    app.UseHttpsRedirection().UseAuthorization();
+    app.UseHttpsRedirection().UseAuthentication();
+    app.Use((ctx, next) =>
+    {
+        CallerTrace.Tag(Activity.Current, ctx.User);
+        return next(ctx);
+    });
+    app.UseAuthorization();
     app.Use((ctx, next) =>
     {
         if (ctx.User.Identity?.IsAuthenticated != true)
@@ -201,14 +210,14 @@ try
             return next(ctx);
         }
 
-        using (Serilog.Context.LogContext.PushProperty("UserId", ctx.User.FindFirstValue(AuthorizationPolicies.SubjectClaimType)))
-        using (Serilog.Context.LogContext.PushProperty("UserEmail", ctx.User.FindFirstValue(JwtRegisteredClaimNames.Email)))
+        using (Serilog.Context.LogContext.PushProperty(HostingConstants.UserIdLogProperty, ctx.User.FindFirstValue(JwtRegisteredClaimNames.Sub)))
+        using (Serilog.Context.LogContext.PushProperty(HostingConstants.UserEmailLogProperty, ctx.User.FindFirstValue(JwtRegisteredClaimNames.Email)))
         {
             return next(ctx);
         }
     });
     app.MapOpenApi();
-    app.MapHealthChecks("/health").DisableHttpMetrics();
+    app.MapHealthChecks(HostingConstants.HealthRoute).DisableHttpMetrics();
     app.MapAdminEndpoints();
     app.MapChurchEndpoints();
     app.MapSearchEndpoints();
@@ -223,7 +232,7 @@ try
 }
 catch (Exception ex) when (ex is not HostAbortedException)
 {
-    Log.Fatal(ex, "Application terminated unexpectedly");
+    Log.Fatal(ex, HostingConstants.TerminatedUnexpectedly);
 }
 finally
 {

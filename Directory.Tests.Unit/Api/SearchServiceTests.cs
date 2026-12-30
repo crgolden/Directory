@@ -10,6 +10,12 @@ using Directory.Tests.Unit.TestSupport;
 [Trait("Category", "Unit")]
 public sealed class SearchServiceTests
 {
+    private const int NoMatches = 0;
+
+    private const double NoRadius = 0;
+
+    private static readonly TimeSpan OneHour = new(TimeSpan.TicksPerHour);
+
     [Fact]
     public async Task SearchAsync_BindsTheSearchPoint_WhenGeoFilterProvided()
     {
@@ -131,7 +137,7 @@ public sealed class SearchServiceTests
 
         // Assert
         Assert.Empty(items);
-        Assert.Equal(0, totalCount);
+        Assert.Equal(NoMatches, totalCount);
     }
 
     [Fact]
@@ -780,7 +786,7 @@ public sealed class SearchServiceTests
     {
         // Arrange
         var earlier = Generated.NewTimeOfDayBeforeTheLastHour();
-        var later = earlier.AddHours(1);
+        var later = earlier.Add(OneHour);
         var query = UnfilteredQuery() with { StartTimeAfter = later, StartTimeBefore = earlier };
 
         // Act
@@ -928,7 +934,7 @@ public sealed class SearchServiceTests
     public void DescribeInvalidQuery_Sunday_IsAccepted()
     {
         // Arrange
-        var query = UnfilteredQuery() with { DayOfWeek = 0 };
+        var query = UnfilteredQuery() with { DayOfWeek = (int)DayOfWeek.Sunday };
 
         // Act
         var invalid = SearchService.DescribeInvalidQuery(query);
@@ -954,7 +960,7 @@ public sealed class SearchServiceTests
     public void DescribeInvalidQuery_DayOfWeekBeforeSunday_IsRejected()
     {
         // Arrange
-        var query = UnfilteredQuery() with { DayOfWeek = -1 };
+        var query = UnfilteredQuery() with { DayOfWeek = (int)DayOfWeek.Sunday - 1 };
 
         // Act
         var invalid = SearchService.DescribeInvalidQuery(query);
@@ -1084,7 +1090,7 @@ public sealed class SearchServiceTests
         // Arrange
         var searchLatitude = Generated.NewLatitude();
         var searchLongitude = Generated.NewLongitude();
-        var query = UnfilteredQuery() with { Lat = searchLatitude, Lng = searchLongitude, RadiusMiles = 0 };
+        var query = UnfilteredQuery() with { Lat = searchLatitude, Lng = searchLongitude, RadiusMiles = NoRadius };
 
         // Act
         var invalid = SearchService.DescribeInvalidQuery(query);
@@ -1141,7 +1147,7 @@ public sealed class SearchServiceTests
     {
         // Arrange
         var searchLatitude = Generated.NewLatitude();
-        var query = UnfilteredQuery() with { DayOfWeek = -1, Lat = searchLatitude };
+        var query = UnfilteredQuery() with { DayOfWeek = (int)DayOfWeek.Sunday - 1, Lat = searchLatitude };
 
         // Act
         var invalid = SearchService.DescribeInvalidQuery(query);
@@ -1156,7 +1162,7 @@ public sealed class SearchServiceTests
         // Arrange
         var searchLatitude = Generated.NewLatitude();
         var earlier = Generated.NewTimeOfDayBeforeTheLastHour();
-        var later = earlier.AddHours(1);
+        var later = earlier.Add(OneHour);
         var query = UnfilteredQuery() with { Lat = searchLatitude, StartTimeAfter = later, StartTimeBefore = earlier };
 
         // Act

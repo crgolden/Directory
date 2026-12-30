@@ -9,6 +9,14 @@ using Directory.Tests.Unit.TestSupport;
 [Trait("Category", "Unit")]
 public sealed class ChurchServiceTests
 {
+    private const int NoRowsAffected = 0;
+
+    private const int OneRowAffected = 1;
+
+    private const int NoMatches = 0;
+
+    private const int OneMatch = 1;
+
     private static readonly string SlugSourceCanonicalName = Generated.NewName();
     private static readonly string SlugSourceCity = Generated.NewCity();
     private static readonly Shared.Domain.StateCode SlugSourceState = Generated.NewStateCode();
@@ -29,7 +37,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(0));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(NoRowsAffected));
         var service = new ChurchService(conn);
         var churchId = Guid.NewGuid();
 
@@ -45,7 +53,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = new ChurchService(conn);
         var churchId = Guid.NewGuid();
 
@@ -61,7 +69,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(0));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(NoRowsAffected));
         var service = new ChurchService(conn);
 
         // Act
@@ -76,7 +84,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = new ChurchService(conn);
 
         // Act
@@ -184,7 +192,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithReaders(CountRows.Table(0), ChurchRows.Table()));
+        conn.Enqueue(FakeDbCommand.WithReaders(CountRows.Table(NoMatches), ChurchRows.Table()));
         var service = new ChurchService(conn);
 
         // Act
@@ -193,7 +201,7 @@ public sealed class ChurchServiceTests
 
         // Assert
         Assert.Empty(items);
-        Assert.Equal(0, totalCount);
+        Assert.Equal(NoMatches, totalCount);
         Assert.Equal(ConnectionState.Open, conn.State);
     }
 
@@ -370,7 +378,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithScalarResult(1));
+        conn.Enqueue(FakeDbCommand.WithScalarResult(OneMatch));
         var service = new ChurchService(conn);
         var churchId = Guid.NewGuid();
 
@@ -386,7 +394,7 @@ public sealed class ChurchServiceTests
     {
         // Arrange
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithScalarResult(0));
+        conn.Enqueue(FakeDbCommand.WithScalarResult(NoMatches));
         var service = new ChurchService(conn);
         var churchId = Guid.NewGuid();
 
@@ -470,7 +478,7 @@ public sealed class ChurchServiceTests
         // Arrange
         var lastVerifiedAtInSourceOffset = Generated.NewTimestampWithNonZeroOffset();
         var conn = new FakeDbConnection();
-        conn.Enqueue(FakeDbCommand.WithNonQueryResult(1));
+        conn.Enqueue(FakeDbCommand.WithNonQueryResult(OneRowAffected));
         var service = new ChurchService(conn);
         var church = BuildChurch();
         church.LastVerifiedAt = lastVerifiedAtInSourceOffset;
@@ -527,7 +535,7 @@ public sealed class ChurchServiceTests
         var pageSizeAboveAnyPage = Generated.NewCountCeiling();
         var expectedOffset = (pageAfterTheFirst - 1) * pageSizeAboveAnyPage;
         var conn = new FakeDbConnection();
-        var pageQuery = FakeDbCommand.WithReaders(CountRows.Table(0), ChurchRows.Table());
+        var pageQuery = FakeDbCommand.WithReaders(CountRows.Table(NoMatches), ChurchRows.Table());
         conn.Enqueue(pageQuery);
         var service = new ChurchService(conn);
 
@@ -879,11 +887,11 @@ public sealed class ChurchServiceTests
         return table;
     }
 
-    private static FakeDbCommand SlugFree() => FakeDbCommand.WithScalarResult(0);
+    private static FakeDbCommand SlugFree() => FakeDbCommand.WithScalarResult(NoMatches);
 
-    private static FakeDbCommand SlugExists() => FakeDbCommand.WithScalarResult(1);
+    private static FakeDbCommand SlugExists() => FakeDbCommand.WithScalarResult(OneMatch);
 
-    private static FakeDbCommand InsertSucceeds() => FakeDbCommand.WithNonQueryResult(1);
+    private static FakeDbCommand InsertSucceeds() => FakeDbCommand.WithNonQueryResult(OneRowAffected);
 
     private static string ExpectedSlug() =>
         $"{SlugSourceCanonicalName.Replace(' ', '-')}-{SlugSourceCity}-{SlugSourceStateText.ToLowerInvariant()}";
