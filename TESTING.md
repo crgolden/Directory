@@ -100,16 +100,12 @@ catalog whose name ends in `Test`, then point the tier at it:
 ```powershell
 dotnet tool install --global microsoft.sqlpackage
 dotnet build Directory.Data/Directory.Data.sqlproj --configuration Release
-sqlpackage /Action:Publish /SourceFile:Directory.Data/bin/Release/Directory.Data.dacpac /TargetConnectionString:"Server=localhost;Database=DirectoryTest;Integrated Security=true;TrustServerCertificate=true" /p:CommandTimeout=0
+sqlpackage /Action:Publish /SourceFile:Directory.Data/bin/Release/Directory.Data.dacpac /TargetConnectionString:"Server=localhost;Database=DirectoryTest;Integrated Security=true;TrustServerCertificate=true"
 
 $env:ASPNETCORE_ENVIRONMENT = "Development"
 $env:SqlConnectionStringBuilder__InitialCatalog = "DirectoryTest"
 dotnet test --project Directory.Tests.Integration --no-build --configuration Release -- --filter-trait "Category=Integration"
 ```
-
-`/p:CommandTimeout=0` waits for the server: SqlPackage reads the target's schema in one large batch, and a small or busy
-machine can take longer than its default 60 seconds to answer it. A blocked statement still ends at SqlPackage's
-60-second lock timeout.
 
 `appsettings.Development.json` points at `localhost` with integrated security. `Program.cs` also requires
 `ServiceBusConnectionString` outside Production, so set it (a User Secret or an environment variable); the factory

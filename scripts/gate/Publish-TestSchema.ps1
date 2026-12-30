@@ -3,7 +3,6 @@ $ErrorActionPreference = [Management.Automation.ActionPreference]::Stop
 $script:publishAction = '/Action:Publish'
 $script:sourceFileFormat = '/SourceFile:{0}'
 $script:targetFormat = '/TargetConnectionString:{0}'
-$script:waitForEachStatement = '/p:CommandTimeout=0'
 $script:appSettingsRelativePath = 'Directory\appsettings.Development.json'
 $script:packageRelativePath = 'Directory.Data\bin\Release\Directory.Data.dacpac'
 $script:dataSourceKey = 'Data Source'
@@ -41,5 +40,5 @@ else {
 }
 Write-Host ($script:publishingFormat -f $catalog, $target[$script:dataSourceKey])
 $source = Join-Path $repo $script:packageRelativePath
-sqlpackage $script:publishAction ($script:sourceFileFormat -f $source) ($script:targetFormat -f $target.ConnectionString) $script:waitForEachStatement
+sqlpackage $script:publishAction ($script:sourceFileFormat -f $source) ($script:targetFormat -f $target.ConnectionString)
 exit $LASTEXITCODE
