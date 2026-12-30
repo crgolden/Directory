@@ -20,6 +20,28 @@ public sealed class ModerationEndpointsTests : IClassFixture<DirectoryWebApplica
             (@Id, @ChurchId, @UserId, @Field, NULL, @NewValue, @Status, @CreatedAt)
         """;
 
+    private const string SeedOneOfEachRecordSql = """
+        INSERT INTO [dbo].[CrawlSources] ([Id], [ChurchId], [Url], [CreatedAt], [UpdatedAt])
+        VALUES (NEWID(), @ChurchId, @Url, @CreatedAt, @CreatedAt);
+        INSERT INTO [dbo].[ChurchAttributes] ([Id], [ChurchId], [Key], [Value], [Source], [CreatedAt], [UpdatedAt])
+        VALUES (NEWID(), @ChurchId, @Name, @Name, @Name, @CreatedAt, @CreatedAt);
+        INSERT INTO [dbo].[ServiceSchedules] ([Id], [ChurchId], [DayOfWeek], [StartTime], [CreatedAt], [UpdatedAt])
+        VALUES (NEWID(), @ChurchId, @DayOfWeek, @Start, @CreatedAt, @CreatedAt);
+        INSERT INTO [dbo].[Ministries] ([Id], [ChurchId], [Name], [CreatedAt], [UpdatedAt])
+        VALUES (NEWID(), @ChurchId, @Name, @CreatedAt, @CreatedAt);
+        INSERT INTO [dbo].[Campuses] ([Id], [ChurchId], [Name], [City], [State], [Zip], [Latitude], [Longitude], [CreatedAt], [UpdatedAt])
+        VALUES (NEWID(), @ChurchId, @Name, @City, @State, @Zip, @Lat, @Lng, @CreatedAt, @CreatedAt);
+        """;
+
+    private const string OwnerOfEachRecordSql = """
+        SELECT [ChurchId] FROM [dbo].[CrawlSources] WHERE [ChurchId] IN (@Surviving, @Absorbed)
+        UNION ALL SELECT [ChurchId] FROM [dbo].[ChurchAttributes] WHERE [ChurchId] IN (@Surviving, @Absorbed)
+        UNION ALL SELECT [ChurchId] FROM [dbo].[ServiceSchedules] WHERE [ChurchId] IN (@Surviving, @Absorbed)
+        UNION ALL SELECT [ChurchId] FROM [dbo].[Ministries] WHERE [ChurchId] IN (@Surviving, @Absorbed)
+        UNION ALL SELECT [ChurchId] FROM [dbo].[Campuses] WHERE [ChurchId] IN (@Surviving, @Absorbed)
+        UNION ALL SELECT [ChurchId] FROM [dbo].[UserCorrections] WHERE [ChurchId] IN (@Surviving, @Absorbed)
+        """;
+
     private const int FirstPage = 1;
 
     private const int OnePerPage = 1;
@@ -211,6 +233,21 @@ public sealed class ModerationEndpointsTests : IClassFixture<DirectoryWebApplica
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
+    [Fact]
+    public async Task MergeChurches_MovesEveryKindOfRecordToTheSurvivingChurch()
+    {
+        var survivingId = await CreateChurchAndGetIdAsync();
+        var absorbedId = await CreateChurchAndGetIdAsync();
+        await SeedOneOfEachRecordAsync(absorbedId);
+        await SeedCorrectionAsync(absorbedId);
+
+        await _client.PostAsync(
+            $"{ChurchEndpoints.Route}/{survivingId}{ModerationEndpoints.MergeSegment}/{absorbedId}", null, TestContext.Current.CancellationToken);
+
+        var owners = await OwnersOfEachRecordAsync(survivingId, absorbedId);
+        Assert.Equal(Enumerable.Repeat(survivingId, ModerationService.MergeRepointStatements().Count), owners);
+    }
+
     private static string CorrectionsUri(int pageSize) => CorrectionsUri(FirstPage, pageSize);
 
     private static string CorrectionsUri(int page, int pageSize) =>
@@ -222,6 +259,40 @@ public sealed class ModerationEndpointsTests : IClassFixture<DirectoryWebApplica
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         return body.GetProperty("id").GetGuid();
+    }
+
+    private async Task SeedOneOfEachRecordAsync(Guid churchId)
+    {
+        await using var conn = await _factory.OpenTestConnectionAsync(TestContext.Current.CancellationToken);
+        await using var cmd = new SqlCommand(SeedOneOfEachRecordSql, conn);
+        cmd.Parameters.AddWithValue(SqlParameters.ChurchId, churchId);
+        cmd.Parameters.AddWithValue(SqlParameters.Url, Generated.NewWebsite());
+        cmd.Parameters.AddWithValue(SqlParameters.Name, Generated.NewName());
+        cmd.Parameters.AddWithValue(SqlParameters.DayOfWeek, Generated.NewDayOfWeek());
+        cmd.Parameters.AddWithValue(SqlParameters.Start, Generated.NewTimeOfDay());
+        cmd.Parameters.AddWithValue(SqlParameters.City, Generated.NewCity());
+        cmd.Parameters.AddWithValue(SqlParameters.State, Generated.NewStateCodeText());
+        cmd.Parameters.AddWithValue(SqlParameters.Zip, Generated.NewZip());
+        cmd.Parameters.AddWithValue(SqlParameters.Lat, Generated.NewLatitude());
+        cmd.Parameters.AddWithValue(SqlParameters.Lng, Generated.NewLongitude());
+        cmd.Parameters.AddWithValue(SqlParameters.CreatedAt, DateTimeOffset.UtcNow);
+        await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task<IReadOnlyList<Guid>> OwnersOfEachRecordAsync(Guid survivingId, Guid absorbedId)
+    {
+        await using var conn = await _factory.OpenTestConnectionAsync(TestContext.Current.CancellationToken);
+        await using var cmd = new SqlCommand(OwnerOfEachRecordSql, conn);
+        cmd.Parameters.AddWithValue(SqlParameters.Surviving, survivingId);
+        cmd.Parameters.AddWithValue(SqlParameters.Absorbed, absorbedId);
+        await using var reader = await cmd.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var owners = new List<Guid>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            owners.Add((Guid)reader[nameof(UserCorrection.ChurchId)]);
+        }
+
+        return owners;
     }
 
     private Task<Guid> SeedCorrectionAsync(Guid churchId) => SeedCorrectionAsync(churchId, DateTimeOffset.UtcNow);

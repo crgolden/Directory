@@ -3,7 +3,6 @@ namespace Directory.Moderation;
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Azure.Messaging.ServiceBus;
 using Directory.Church;
@@ -64,24 +63,25 @@ public sealed class ModerationService
           AND ([ChurchId] = @Absorbed OR TRY_CONVERT(UNIQUEIDENTIFIER, [NewValue]) = @Absorbed)
         """;
 
-    private static readonly CompositeFormat FieldNotApplicable =
-        CompositeFormat.Parse("'{0}' is not a field this app can apply.");
+    private const string FieldNotApplicable = "'{0}' is not a field this app can apply.";
 
-    private static readonly CompositeFormat ChurchNotSavable =
-        CompositeFormat.Parse("The church cannot be saved with this correction: {0}");
+    private const string ChurchNotSavable = "The church cannot be saved with this correction: {0}";
 
-    private static readonly CompositeFormat ValueNotAccepted =
-        CompositeFormat.Parse("'{0}' is not a value {1} accepts.");
+    private const string ValueNotAccepted = "'{0}' is not a value {1} accepts.";
 
-    private static readonly IReadOnlyList<string> RepointStatements =
-    [
-        "UPDATE [dbo].[CrawlSources] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[ChurchAttributes] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[ServiceSchedules] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[Ministries] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[Campuses] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-        "UPDATE [dbo].[UserCorrections] SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed",
-    ];
+    private const string ToTheSurvivor = " SET [ChurchId] = @Surviving WHERE [ChurchId] = @Absorbed";
+
+    private const string RepointCrawlSourcesSql = "UPDATE [dbo].[CrawlSources]" + ToTheSurvivor;
+
+    private const string RepointAttributesSql = "UPDATE [dbo].[ChurchAttributes]" + ToTheSurvivor;
+
+    private const string RepointSchedulesSql = "UPDATE [dbo].[ServiceSchedules]" + ToTheSurvivor;
+
+    private const string RepointMinistriesSql = "UPDATE [dbo].[Ministries]" + ToTheSurvivor;
+
+    private const string RepointCampusesSql = "UPDATE [dbo].[Campuses]" + ToTheSurvivor;
+
+    private const string RepointCorrectionsSql = "UPDATE [dbo].[UserCorrections]" + ToTheSurvivor;
 
     private readonly Dictionary<string, Func<Church, string, bool>> _correctionAppliers = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -322,7 +322,15 @@ public sealed class ModerationService
     internal static string UnacceptedValue(UserCorrection correction) =>
         string.Format(CultureInfo.InvariantCulture, ValueNotAccepted, correction.NewValue, correction.Field);
 
-    internal static IReadOnlyList<string> MergeRepointStatements() => RepointStatements;
+    internal static IReadOnlyList<string> MergeRepointStatements() =>
+    [
+        RepointCrawlSourcesSql,
+        RepointAttributesSql,
+        RepointSchedulesSql,
+        RepointMinistriesSql,
+        RepointCampusesSql,
+        RepointCorrectionsSql,
+    ];
 
     private static Func<Church, string, bool> Text(Action<Church, string> assign) =>
         (church, value) =>

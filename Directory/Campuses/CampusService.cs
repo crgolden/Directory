@@ -2,6 +2,7 @@ namespace Directory.Campuses;
 
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using Directory.Entities;
 
 public sealed class CampusService
@@ -9,6 +10,8 @@ public sealed class CampusService
     internal const string RequiredColumnsMissing = "Name, City and Zip are required.";
 
     internal const string StateUndefined = "State must be a defined StateCode.";
+
+    private const string OutOfRange = "{0} must be between {1} and {2}.";
 
     private const string DeleteById = "DELETE FROM [dbo].[Campuses] WHERE [Id] = @Id";
 
@@ -23,12 +26,6 @@ public sealed class CampusService
             [Latitude] = @Lat, [Longitude] = @Lng, [UpdatedAt] = @Now
         WHERE [Id] = @Id
         """;
-
-    private static readonly string LatitudeOutOfRange =
-        $"{nameof(Campus.Latitude)} must be between {Shared.Domain.CampusBuilder.MinLatitude} and {Shared.Domain.CampusBuilder.MaxLatitude}.";
-
-    private static readonly string LongitudeOutOfRange =
-        $"{nameof(Campus.Longitude)} must be between {Shared.Domain.CampusBuilder.MinLongitude} and {Shared.Domain.CampusBuilder.MaxLongitude}.";
 
     private readonly DbConnection _dbConnection;
 
@@ -101,7 +98,7 @@ public sealed class CampusService
             throw new ArgumentOutOfRangeException(
                 nameof(campus),
                 campus.Latitude,
-                LatitudeOutOfRange);
+                DescribeRange(nameof(Campus.Latitude), Shared.Domain.CampusBuilder.MinLatitude, Shared.Domain.CampusBuilder.MaxLatitude));
         }
 
         if (campus.Longitude is < Shared.Domain.CampusBuilder.MinLongitude
@@ -110,9 +107,12 @@ public sealed class CampusService
             throw new ArgumentOutOfRangeException(
                 nameof(campus),
                 campus.Longitude,
-                LongitudeOutOfRange);
+                DescribeRange(nameof(Campus.Longitude), Shared.Domain.CampusBuilder.MinLongitude, Shared.Domain.CampusBuilder.MaxLongitude));
         }
     }
+
+    private static string DescribeRange(string name, double lowest, double highest) =>
+        string.Format(CultureInfo.InvariantCulture, OutOfRange, name, lowest, highest);
 
     private static void EnsureValid(Guid id, Guid churchId, Campus campus, DateTimeOffset createdAt, DateTimeOffset updatedAt) =>
         new Shared.Domain.CampusBuilder()

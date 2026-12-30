@@ -43,8 +43,8 @@ internal static class SearchSql
 
     private const string AndStartsBefore = " AND ss.[StartTime] <= @StartTimeBefore";
 
-    private static readonly CompositeFormat TermJoin = CompositeFormat.Parse(
-        " INNER JOIN CONTAINSTABLE([dbo].[Churches], ([CanonicalName], [City]), @Q{0}) AS ft{0} ON ft{0}.[KEY] = c.[Id]");
+    private const string TermJoin =
+        " INNER JOIN CONTAINSTABLE([dbo].[Churches], ([CanonicalName], [City]), @Q{0}) AS ft{0} ON ft{0}.[KEY] = c.[Id]";
 
     internal static string BuildQuery(SearchQuery q, out bool hasDistance)
     {

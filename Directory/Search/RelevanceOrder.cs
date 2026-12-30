@@ -14,7 +14,7 @@ internal static class RelevanceOrder
 
     private const string RankSeparator = " + ";
 
-    private static readonly CompositeFormat TermRank = CompositeFormat.Parse("ft{0}.[RANK]");
+    private const string TermRank = "ft{0}.[RANK]";
 
     internal static void Append(StringBuilder sb, int termCount)
     {
